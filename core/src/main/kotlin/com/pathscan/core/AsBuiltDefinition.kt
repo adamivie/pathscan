@@ -22,6 +22,12 @@ data class FieldDef(
     /** Decoded numeric value -> label (e.g. 0 -> "disabled", 1 -> "enabled"). */
     val values: Map<Long, String> = emptyMap(),
     val notes: String? = null,
+    /** Optional role, e.g. "odometer", so features can find the field across modules. */
+    val role: String? = null,
+    /** Unit the decoded value is in ("km" or "mi") when role needs one. */
+    val unit: String? = null,
+    /** Multiplier from the raw decoded value to [unit] (e.g. 0.1 km per count). */
+    val scale: Double = 1.0,
 )
 
 data class BlockDef(val did: Int, val name: String, val fields: List<FieldDef>) {

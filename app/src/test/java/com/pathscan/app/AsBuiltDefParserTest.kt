@@ -44,4 +44,20 @@ class AsBuiltDefParserTest {
         // byte2 = 0x20 ; mask 0x30 -> (0x20 & 0x30)>>4 = 2 -> "c"
         assertEquals("c", AsBuilt.decodeBlock(b, Hex.parse("00 00 20")).fields.single().label)
     }
+
+    @Test
+    fun parsesOdometerRole() {
+        val json = """
+            {"name":"odo","modules":[{"match":{"name":"Cluster"},
+             "blocks":[{"did":"0x404F","name":"Odo","fields":[
+               {"name":"Mileage","byte":0,"mask":"0xFFFFFF","width":3,"role":"odometer","unit":"mi","scale":1.0}]}]}]}
+        """.trimIndent()
+        val def = AsBuiltDefParser.parse(json)
+        val f = def.modules[0].blocks[0].fields[0]
+        assertEquals("odometer", f.role)
+        assertEquals("mi", f.unit)
+        assertEquals(1.0, f.scale, 0.0)
+        // 0x01E240 = 123456 -> extract
+        assertEquals(123456L, com.pathscan.core.AsBuilt.extract(com.pathscan.core.Hex.parse("01 E2 40"), f))
+    }
 }

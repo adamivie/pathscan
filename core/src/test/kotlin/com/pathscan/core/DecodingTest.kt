@@ -313,4 +313,38 @@ class DecodingTest {
         assertEquals("00 00 00 09 00 12 34", Hex.bytes(AsBuilt.applyField(block, two, 2))) // 0x05 | (2<<2)=0x08 -> keep bit0 -> 0x09
         assertFailsWith<IllegalArgumentException> { AsBuilt.applyField(block, two, 4) } // doesn't fit 2 bits
     }
+
+    @Test
+    fun `standardized odometer PID A6 decodes 0point1 km per count`() {
+        // 0x0012D687 = 1,234,567 counts -> 123456.7 km
+        assertEquals(123456.7, Odometer.decodePidA6(Hex.parse("00 12 D6 87"))!!, 0.01)
+        assertEquals(123456.7, Pids.get(0xA6)!!.decode(Hex.parse("00 12 D6 87")), 0.01)
+        assertNull(Odometer.decodePidA6(Hex.parse("00 12")))
+    }
+
+    @Test
+    fun `odometer comparison flags discrepancy, rollback and agreement`() {
+        fun r(src: String, km: Double) = OdometerReading(src, km, "test")
+        // All agree -> consistent.
+        val ok = Odometer.compare(listOf(r("Cluster", 150000.0), r("PCM", 150030.0), r("ABS", 149990.0)))
+        assertEquals(OdometerVerdict.CONSISTENT, ok.verdict)
+
+        // Cluster far below others -> likely tampered (spread > 1609 km).
+        val rolled = Odometer.compare(listOf(r("Cluster", 80000.0), r("PCM", 150000.0), r("ABS", 149800.0)))
+        assertEquals(OdometerVerdict.LIKELY_TAMPERED, rolled.verdict)
+        assertTrue("Cluster" in rolled.lowSources)
+        assertEquals(70000.0, rolled.spreadKm, 0.1)
+
+        // Modest difference -> discrepancy, not tamper.
+        val diff = Odometer.compare(listOf(r("Cluster", 150000.0), r("PCM", 150400.0)))
+        assertEquals(OdometerVerdict.DISCREPANCY, diff.verdict)
+
+        // Over-time rollback: current below a stored earlier reading.
+        val hist = listOf(OdometerHistory("Cluster", 160000.0, 1000L))
+        val timeRollback = Odometer.compare(listOf(r("Cluster", 150000.0)), history = hist)
+        assertEquals(OdometerVerdict.LIKELY_TAMPERED, timeRollback.verdict)
+        assertTrue("Cluster" in timeRollback.decreasedSources)
+
+        assertEquals(OdometerVerdict.NO_DATA, Odometer.compare(emptyList()).verdict)
+    }
 }
