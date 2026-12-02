@@ -135,8 +135,9 @@ class DecodingTest {
         assertTrue(db.size > 2000)
         assertEquals("System Too Lean", db.describe("P0171"))
         assertTrue(db.describe("P0011").contains("Camshaft"))
-        assertTrue(db.describe("P1148").startsWith("Nissan-specific"))
-        assertTrue(db.describe("C1101").startsWith("Nissan-specific"))
+        assertTrue(db.describe("P1148", "Nissan").startsWith("Nissan-specific"))
+        assertTrue(db.describe("B1215", "Ford").startsWith("Ford-specific"))
+        assertEquals("Manufacturer-specific code", db.describe("C1101"))
     }
 
     @Test
@@ -157,5 +158,36 @@ class DecodingTest {
         assertEquals(12.6, ObdSession.parseVoltage("12.6V"))
         assertEquals(14.15, ObdSession.parseVoltage("14.15 V"))
         assertNull(ObdSession.parseVoltage("?"))
+    }
+
+    @Test
+    fun `UDS status separates real faults from tests not yet run (real Ford Edge frames)`() {
+        // Module 720 on a 2013 Edge: two codes with status 50 (not run) and one with 28 (stored).
+        val m720 = ModuleScanner.parseUdsDtcs(Hex.parse("59 02 FF 13 46 11 50 13 46 13 50 C4 24 00 28"))
+        assertEquals(3, m720.size)
+        assertEquals(listOf("U0424-00"), m720.filter { it.isFault }.map { it.displayCode })
+        assertEquals("Stored", m720.single { it.isFault }.statusText)
+        assertEquals("Test not run yet (not a fault)", m720.first().statusText)
+
+        // Module 737: active driver-airbag circuit open, warning lamp requested.
+        val airbag = ModuleScanner.parseUdsDtcs(Hex.parse("59 02 CB 80 01 13 8B 80 D5 12 40"))
+        val fault = airbag.single { it.isFault }
+        assertEquals("B0001-13", fault.displayCode)
+        assertEquals("circuit open", fault.failureText)
+        assertEquals("Active now · stored · warning lamp on", fault.statusText)
+    }
+
+    @Test
+    fun `generic and KWP codes always count as faults`() {
+        assertTrue(Dtc.decode(0x03, 0x35).isFault)
+        assertTrue(Dtc.decode(0x51, 0x01, status = 0x00).isFault)
+    }
+
+    @Test
+    fun `make from VIN`() {
+        assertEquals("Nissan", VinMake.fromVin("5N1AR18W95C760065"))
+        assertEquals("Ford", VinMake.fromVin("2FMDK3JC1DBA00000"))
+        assertEquals("Hyundai", VinMake.fromVin("5NPE24AF0FH000000"))
+        assertNull(VinMake.fromVin(null))
     }
 }

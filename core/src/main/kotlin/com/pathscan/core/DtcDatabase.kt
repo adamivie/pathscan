@@ -4,21 +4,22 @@ package com.pathscan.core
  * Descriptions for SAE-defined (generic) trouble codes.
  *
  * Manufacturer-specific codes (P1xxx, most B/C/U1xxx) are deliberately NOT described: their
- * meaning is defined by Nissan per model and engine, and showing another maker's text would be
- * misleading. For those the app says so and offers a web search instead.
+ * meaning is defined by each manufacturer (often per model and engine), and showing another
+ * maker's text would be misleading. For those the app names the make and offers a web search.
  */
 class DtcDatabase private constructor(private val descriptions: Map<String, String>) {
 
     val size: Int get() = descriptions.size
 
-    fun describe(dtc: Dtc): String = describe(dtc.code)
+    fun describe(dtc: Dtc, make: String? = null): String = describe(dtc.code, make)
 
-    fun describe(code: String): String {
+    /** [make] (from the VIN) names whose service information to consult for makers' codes. */
+    fun describe(code: String, make: String? = null): String {
         descriptions[code]?.let { return it }
         return if (isManufacturerSpecific(code)) {
-            "Nissan-specific code (look up in the factory service manual for your engine)"
+            if (make != null) "$make-specific code (see the $make service information)" else "Manufacturer-specific code"
         } else {
-            "Generic code, description not in the built-in list"
+            "Standard SAE code, description not in the built-in list"
         }
     }
 

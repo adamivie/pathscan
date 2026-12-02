@@ -58,6 +58,7 @@ import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pathscan.app.ui.GlassCard
+import com.pathscan.app.ui.Tokens
 import com.pathscan.core.Dtc
 import com.pathscan.core.ModuleScanner
 import com.pathscan.core.ProtocolLog
@@ -93,22 +94,25 @@ private fun NeedsVehicle(connection: Conn, modifier: Modifier, content: @Composa
 }
 
 @Composable
-private fun DtcRow(dtc: Dtc, description: String, extra: String? = null) {
+private fun DtcRow(dtc: Dtc, description: String, make: String?, extra: String? = null) {
     var open by remember { mutableStateOf(false) }
-    if (open) DtcActions(dtc, description) { open = false }
+    if (open) DtcActions(dtc, description, make) { open = false }
     Column(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(dtc.displayCode, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Spacer(Modifier.width(12.dp))
             Text(description, style = MaterialTheme.typography.bodyMedium)
         }
-        if (extra != null) Text(extra, style = MaterialTheme.typography.bodySmall)
+        val detail = listOfNotNull(dtc.failureText, dtc.statusText, extra)
+        if (detail.isNotEmpty()) {
+            Text(detail.joinToString(" · ").replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+        }
     }
 }
 
-/** Tap a code: copy it, or look it up on the web (the search sends only the code and "Nissan"). */
+/** Tap a code: copy it, or look it up on the web (the search sends only the code and the make). */
 @Composable
-private fun DtcActions(dtc: Dtc, description: String, onDismiss: () -> Unit) {
+private fun DtcActions(dtc: Dtc, description: String, make: String?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -119,12 +123,14 @@ private fun DtcActions(dtc: Dtc, description: String, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(description)
                 Text("${dtc.system} code" + if (dtc.isGeneric) " (standard SAE meaning)" else " (manufacturer-specific)", style = MaterialTheme.typography.bodySmall)
+                dtc.failureText?.let { Text("Failure type: $it", style = MaterialTheme.typography.bodySmall) }
+                dtc.statusText?.let { Text("Status: $it", style = MaterialTheme.typography.bodySmall) }
                 dtc.status?.let { Text("Status byte ${ScannerController.hex(it)}", style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val q = Uri.encode("${dtc.code} Nissan")
+                val q = Uri.encode(listOfNotNull(dtc.displayCode, make).joinToString(" "))
                 context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.google.com/search?q=$q".toUri()))
                 onDismiss()
             }) { Text("Search the web") }
@@ -332,7 +338,7 @@ private fun CodeSection(title: String, codes: Map<Int, List<Dtc>>, controller: S
     Section("$title (${all.size})") {
         if (all.isEmpty()) Text("None")
         all.forEach { (src, d) ->
-            DtcRow(d, controller.describe(d), if (codes.size > 1) "ECU ${ScannerController.hex(src)}" else null)
+            DtcRow(d, controller.describe(d), controller.make, if (codes.size > 1) "ECU ${ScannerController.hex(src)}" else null)
         }
     }
 }
@@ -355,10 +361,10 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
             modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Section("Nissan module scan (experimental)") {
+            Section("Module scan (experimental)") {
                 Text(
-                    "Searches for the truck's other control modules (ABS, airbag, transmission, body…) and reads their codes. " +
-                        "Nissan does not publish how to address these, so the scan tries each likely address and records exactly what answers. " +
+                    "Finds the vehicle's other control modules (ABS, airbags, body, cluster…) and reads their trouble codes. " +
+                        "Makers do not publish their module maps, so the scan tries each likely address and records exactly what answers. " +
                         "Only read requests are sent. After a scan, share the log so the module map can be refined.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -382,22 +388,34 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
                 }
             }
             state.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-            state.modules.forEach { m ->
+            if (state.modules.isNotEmpty()) {
+                val withFaults = state.modules.count { it.faults.isNotEmpty() }
+                Text(
+                    "${state.modules.size} modules answered · $withFaults with fault codes",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            state.modules.sortedByDescending { it.faults.size }.forEach { m ->
                 Section(m.label) {
                     Text("Likely role: ${m.roleGuess}", style = MaterialTheme.typography.bodySmall)
                     Text("Connected by: ${m.initMethod}", style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        "Nissan diagnostic session: ${if (m.nissanSession) "accepted" else "not accepted"}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    if (m.nissanSession) {
+                        Text("Nissan diagnostic session: accepted", style = MaterialTheme.typography.bodySmall)
+                    }
                     m.identification?.let { Text("Identification: $it", style = MaterialTheme.typography.bodySmall) }
                     Text(m.dtcNote, style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider()
-                    if (m.dtcService != null && m.dtcs.isEmpty()) Text("No codes stored")
-                    m.dtcs.forEach { d ->
-                        DtcRow(d, controller.describe(d), d.status?.let { "status byte ${ScannerController.hex(it)}" })
+                    var showAll by remember(m.label) { mutableStateOf(false) }
+                    if (m.dtcService != null && m.faults.isEmpty()) Text("No fault codes")
+                    (if (showAll) m.dtcs else m.faults).forEach { d ->
+                        DtcRow(d, controller.describe(d), controller.make, d.status?.let { "status byte ${ScannerController.hex(it)}" })
                     }
-                    if (m.dtcService != null && m.dtcs.isNotEmpty()) {
+                    if (m.notRunCount > 0) {
+                        TextButton(onClick = { showAll = !showAll }) {
+                            Text(if (showAll) "Hide entries that are not faults" else "${m.notRunCount} more listed whose test has not run yet (not faults)")
+                        }
+                    }
+                    if (m.dtcService != null && m.faults.isNotEmpty()) {
                         OutlinedButton(onClick = { clearTarget = m }, enabled = busy == null) { Text("Clear this module's codes") }
                     }
                     if (m.exchanges.isNotEmpty()) {
