@@ -135,6 +135,14 @@ class ScreenshotTest {
         }
     }
 
+    @Test fun battery() = shoot("battery-test", AppStyle()) {
+        val trace = (0 until 60).map { i -> i * 100L to (12.45 - if (i in 10..18) 2.3 * kotlin.math.sin((i - 10) / 8.0 * Math.PI) else 0.0) }
+        BatteryContent(
+            ScannerController.BatteryState(current = 14.21, resting = 12.47, crankMin = 9.82, charging = 14.21, trace = trace),
+            idle = true, onStep = {}, onReset = {}, modifier = Modifier.fillMaxSize(),
+        )
+    }
+
     @Test fun style() = shoot("style-screen", AppStyle(backdrop = Backdrop.GRAPHITE)) {
         StyleScreen(
             AppStyle(backdrop = Backdrop.GRAPHITE), onChange = {},

@@ -239,6 +239,36 @@ class SessionTest {
     }
 
     @Test
+    fun `live data uses response-count hints and multi-PID requests on CAN`(): Unit = runBlocking {
+        withTimeout(15_000) {
+            val (fake, obd) = session(CanVehicle())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            val pids = listOf(0x0C, 0x0D, 0x05).map { Pids.get(it)!! }
+            val values = obd.readPids(pids)
+            assertEquals(750.0, values[0x0C])
+            assertEquals(50.0, values[0x0D])
+            assertEquals(83.0, values[0x05])
+            // One request for all three. The 8-byte reply needs two CAN frames, so no count hint.
+            assertTrue(fake.commands.contains("010C0D05"), fake.commands.takeLast(5).toString())
+            // Two PIDs fit one frame: the "1 response" hint is added.
+            assertEquals(2, obd.readPids(pids.take(2)).size)
+            assertTrue(fake.commands.contains("010C0D1"), fake.commands.takeLast(5).toString())
+        }
+    }
+
+    @Test
+    fun `K-line single reads carry a response-count hint`(): Unit = runBlocking {
+        withTimeout(15_000) {
+            val (fake, obd) = session(KLineNissan())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            assertEquals(750.0, obd.readPid(Pids.get(0x0C)!!))
+            assertTrue(fake.commands.contains("010C1"))
+        }
+    }
+
+    @Test
     fun `policy violations never reach the adapter`(): Unit = runBlocking {
         withTimeout(10_000) {
             val (fake, obd) = session(KLineNissan())

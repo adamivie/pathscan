@@ -1,20 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <issues format="6" by="lint 8.12.0">
 
-    <issue
-        id="AutoboxingStateCreation"
-        severity="Hint"
-        message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
-        category="Performance"
-        priority="3"
-        summary="`State&lt;T>` will autobox values assigned to this state. Use a specialized state type instead."
-        explanation="Calling `mutableStateOf&lt;T>()` when `T` is either backed by a primitive type on the JVM or is a value class results in a state implementation that requires all state values to be boxed. This usually causes an additional allocation for each state write, and adds some additional work to auto-unbox values when reading the value of the state. Instead, prefer to use a specialized primitive state implementation for `Int`, `Long`, `Float`, and `Double` when the state does not need to track null values and does not override the default `SnapshotMutationPolicy`. See `mutableIntStateOf()`, `mutableLongStateOf()`, `mutableFloatStateOf()`, and `mutableDoubleStateOf()` for more information."
-        errorLine1="    var mode by rememberSaveable { mutableStateOf(0) }"
-        errorLine2="                                   ~~~~~~~~~~~~~~">
-        <location
-            file="/home/user/pathscan/app/src/main/java/com/pathscan/app/Screens.kt"
-            line="382"
-            column="36"/>
-    </issue>
-
 </issues>

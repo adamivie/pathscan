@@ -72,11 +72,17 @@ class PolicyTest {
         CommandPolicy.checkSt("CMM 0")
         CommandPolicy.checkSt("FPA 0000, 0000")
         CommandPolicy.checkSt("M")
+        CommandPolicy.checkSt("P63")
+        CommandPolicy.checkSt("P42")
+        CommandPolicy.checkSt("FPGA FECA")
+        CommandPolicy.checkSt("VR2")
+        CommandPolicy.checkSt("DIX")
         // Monitoring must stay receive-only: acknowledging modes are refused.
         assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("CMM 1") }
         assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("CMM 2") }
         // Only the CAN presets on the connector, nothing else.
-        assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("P61") }
+        assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("P11") }
+        assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("P32") }
         // Periodic transmission is never allowed.
         assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("PPMA 7E0,3E00") }
     }

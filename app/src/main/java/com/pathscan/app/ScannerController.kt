@@ -296,9 +296,16 @@ class ScannerController(private val context: Context, private val settings: Sett
      * scan is opt-in because a wake-up aimed at the wrong address can leave the line busy until
      * the ignition is cycled.
      */
-    fun scanModules(includeCan: Boolean, includeKLine: Boolean, fullKLine: Boolean, slowInit: Boolean, includeMsCan: Boolean = false) =
+    fun scanModules(
+        includeCan: Boolean,
+        includeKLine: Boolean,
+        fullKLine: Boolean,
+        slowInit: Boolean,
+        includeMsCan: Boolean = false,
+        includeSwCan: Boolean = false,
+    ) =
         runOp("Scanning modules") { _, sc ->
-            if (!includeCan && !includeKLine && !includeMsCan) {
+            if (!includeCan && !includeKLine && !includeMsCan && !includeSwCan) {
                 say("Pick at least one bus to scan")
                 return@runOp
             }
@@ -311,6 +318,10 @@ class ScannerController(private val context: Context, private val settings: Sett
             if (includeMsCan) {
                 val ms = sc.scanCan(ModuleScanner.canRequestIds, CanBus.MS, onProgress)
                 _modules.update { it.copy(modules = it.modules + ms.modules, notes = it.notes + ms.notes) }
+            }
+            if (includeSwCan) {
+                val sw = sc.scanCan(ModuleScanner.gmlanRequestIds, CanBus.SW, onProgress)
+                _modules.update { it.copy(modules = it.modules + sw.modules, notes = it.notes + sw.notes) }
             }
             if (includeKLine) {
                 val addresses = if (fullKLine) ModuleScanner.fullKLineAddresses else ModuleScanner.quickKLineAddresses
@@ -346,28 +357,31 @@ class ScannerController(private val context: Context, private val settings: Sett
                     val cycleStart = System.currentTimeMillis()
                     val unsupported = HashSet<Int>()
                     var reads = 0
+                    // PIDs are read together (batched on CAN); adapter voltage and MIL on a timer.
+                    val pidKeys = ArrayList<com.pathscan.core.Pid>()
                     for (key in keys) {
                         val metric = Metrics.get(key) ?: continue
                         val pid = metric.pid
                         val now = System.currentTimeMillis()
-                        val value: Double? = when {
-                            pid != null && supported.isNotEmpty() && pid.id !in supported -> {
-                                unsupported += key
-                                null
-                            }
-                            pid != null -> session.readPid(pid).also { reads++ }
+                        when {
+                            pid != null && supported.isNotEmpty() && pid.id !in supported -> unsupported += key
+                            pid != null -> pidKeys += pid
                             key == Metrics.ADAPTER_VOLTAGE && now - lastVoltage > 2_000 -> {
                                 lastVoltage = now
-                                session.readAdapterVoltage()
+                                session.readAdapterVoltage()?.let { record(key, it, now) }
                             }
                             key == Metrics.MIL && now - lastMil > 5_000 -> {
                                 lastMil = now
                                 val status = session.readMonitorStatus()
-                                if (status.isEmpty()) null else if (status.any { it.milOn }) 1.0 else 0.0
+                                if (status.isNotEmpty()) record(key, if (status.any { it.milOn }) 1.0 else 0.0, now)
                             }
-                            else -> null
                         }
-                        if (value != null) record(key, value, now)
+                    }
+                    if (pidKeys.isNotEmpty()) {
+                        val values = session.readPids(pidKeys)
+                        val now = System.currentTimeMillis()
+                        values.forEach { (id, v) -> record(id, v, now) }
+                        reads += pidKeys.size
                     }
                     val elapsed = System.currentTimeMillis() - cycleStart
                     _live.update {
@@ -625,6 +639,122 @@ class ScannerController(private val context: Context, private val settings: Sett
                 say("Lookup failed: ${e.message ?: e.javaClass.simpleName}")
             }
         }
+    }
+
+    // ------------------------------------------------------------------ battery test
+
+    enum class BatteryPhase { IDLE, RESTING, CRANKING, CHARGING }
+
+    data class BatteryState(
+        val phase: BatteryPhase = BatteryPhase.IDLE,
+        val current: Double? = null,
+        val resting: Double? = null,
+        val crankMin: Double? = null,
+        val charging: Double? = null,
+        val trace: List<Pair<Long, Double>> = emptyList(),
+    )
+
+    private val _battery = MutableStateFlow(BatteryState())
+    val battery: StateFlow<BatteryState> = _battery.asStateFlow()
+
+    /**
+     * One step of the guided battery test, measured at the diagnostic connector:
+     * resting (engine off, 3 s average), cranking (fast sampling for up to 15 s, minimum kept),
+     * charging (engine idling, 5 s average).
+     */
+    fun batteryStep(phase: BatteryPhase) = runOp("Battery test") { session, _ ->
+        _battery.update { it.copy(phase = phase, trace = emptyList()) }
+        val start = System.currentTimeMillis()
+        val samples = ArrayList<Pair<Long, Double>>()
+        val duration = when (phase) {
+            BatteryPhase.RESTING -> 3_000L
+            BatteryPhase.CRANKING -> 15_000L
+            BatteryPhase.CHARGING -> 5_000L
+            BatteryPhase.IDLE -> 0L
+        }
+        try {
+            while (isActive && System.currentTimeMillis() - start < duration) {
+                val v = session.readVoltagePrecise() ?: continue
+                val t = System.currentTimeMillis() - start
+                samples += t to v
+                _battery.update { it.copy(current = v, trace = samples.toList()) }
+                if (phase != BatteryPhase.CRANKING) delay(150)
+            }
+        } finally {
+            if (samples.isNotEmpty()) {
+                val avg = samples.map { it.second }.average()
+                val min = samples.minOf { it.second }
+                _battery.update {
+                    when (phase) {
+                        BatteryPhase.RESTING -> it.copy(resting = avg)
+                        BatteryPhase.CRANKING -> it.copy(crankMin = min)
+                        BatteryPhase.CHARGING -> it.copy(charging = avg)
+                        BatteryPhase.IDLE -> it
+                    }.copy(phase = BatteryPhase.IDLE)
+                }
+                log.info("battery $phase: avg ${"%.2f".format(avg)} V, min ${"%.2f".format(min)} V over ${samples.size} samples")
+            } else {
+                _battery.update { it.copy(phase = BatteryPhase.IDLE) }
+            }
+        }
+    }
+
+    fun resetBatteryTest() {
+        _battery.value = BatteryState()
+    }
+
+    // ------------------------------------------------------------------ J1939
+
+    private val _j1939 = MutableStateFlow<List<com.pathscan.core.J1939.Dm1>?>(null)
+    val j1939: StateFlow<List<com.pathscan.core.J1939.Dm1>?> = _j1939.asStateFlow()
+
+    /**
+     * Listens for J1939 DM1 broadcasts (active faults) for [seconds]. Receive-only: nothing is
+     * transmitted. The adapter reassembles multi-frame DM1s because a PGN filter is set.
+     */
+    fun listenJ1939(seconds: Int = 10) = runOp("Listening for J1939 faults") { session, _ ->
+        val elm = session.elm
+        val found = LinkedHashMap<Int, com.pathscan.core.J1939.Dm1>()
+        var frames = 0
+        try {
+            elm.at("PC")
+            if (elm.st("P42").error == com.pathscan.core.ElmError.UNKNOWN_COMMAND) {
+                say("This adapter does not support J1939")
+                return@runOp
+            }
+            elm.at("H1")
+            elm.at("S1")
+            elm.st("CMM0")
+            elm.st("FAC")
+            elm.st("FPGA FECA")
+            log.info("listening for J1939 DM1 for $seconds s (receive-only)")
+            kotlinx.coroutines.withTimeoutOrNull(seconds * 1000L) {
+                elm.monitor("M") { line ->
+                    frames++
+                    val m = com.pathscan.core.J1939.parseLine(line) ?: return@monitor
+                    if (m.pgn == com.pathscan.core.J1939.PGN_DM1) {
+                        com.pathscan.core.J1939.parseDm1(m.source, m.data)?.let { found[m.source] = it }
+                    }
+                }
+            }
+        } finally {
+            _j1939.value = found.values.toList()
+            log.info("J1939: $frames lines, DM1 from ${found.size} controllers")
+            found.values.forEach { d ->
+                log.info("  ${com.pathscan.core.J1939.sourceName(d.source)}: lamps ${d.lampsOn}, faults " + d.faults.joinToString { "${it.code} x${it.occurrences}" })
+            }
+            withContext(kotlinx.coroutines.NonCancellable) { session.restoreGeneric() }
+        }
+        if (found.isEmpty()) say("No J1939 fault messages heard ($frames lines). Is this a J1939 vehicle?")
+    }
+
+    // ------------------------------------------------------------------ adapter details
+
+    private val _adapterDetails = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    val adapterDetails: StateFlow<List<Pair<String, String>>> = _adapterDetails.asStateFlow()
+
+    fun loadAdapterDetails() = runOp("Reading adapter details") { session, _ ->
+        _adapterDetails.value = session.adapterDetails()
     }
 
     /** One short buzz, used when a dashboard value goes critical. */

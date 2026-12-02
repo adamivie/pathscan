@@ -261,8 +261,10 @@ class ModuleScanner(private val obd: ObdSession) {
             elm.at("CAF1")
             elm.at("H1")
             elm.at("ST 19") // ~100 ms response timeout per probe
-            elm.at("CF 700")
-            elm.at("CM 700") // accept answers from any 0x700-0x7FF identifier
+            // Accept answers only from the diagnostic response range: 0x7xx on HS/MS-CAN, 0x6xx
+            // on GM single-wire CAN (GMLAN answers request 0x24x from 0x64x).
+            elm.at(if (bus == CanBus.SW) "CF 600" else "CF 700")
+            elm.at("CM 700")
             val responders = LinkedHashMap<Int, Int>()
             for ((i, req) in requestIds.withIndex()) {
                 currentCoroutineContext().ensureActive()
@@ -276,8 +278,8 @@ class ModuleScanner(private val obd: ObdSession) {
                         notes += "No ${bus.label} on ${bus.pins} (adapter reported ${reply.error.description.lowercase()})."
                         return ScanResult(emptyList(), notes)
                     }
-                    if (reply.error == ElmError.UNKNOWN_COMMAND && bus == CanBus.MS) {
-                        notes += "This adapter cannot reach Ford medium-speed CAN (needs an OBDLink MX+ or EX)."
+                    if (reply.error == ElmError.UNKNOWN_COMMAND && bus != CanBus.HS) {
+                        notes += "This adapter cannot reach ${bus.label} (needs an OBDLink with that transceiver)."
                         return ScanResult(emptyList(), notes)
                     }
                     if (!reply.ok) continue
@@ -322,7 +324,7 @@ class ModuleScanner(private val obd: ObdSession) {
         elm.at("PC")
         when (bus) {
             CanBus.HS -> elm.at("SP6")
-            CanBus.MS -> {
+            CanBus.MS, CanBus.SW -> {
                 val r = elm.st("P${bus.isoTpPreset}")
                 if (r.error == ElmError.UNKNOWN_COMMAND) log.warn("adapter rejected STP ${bus.isoTpPreset} (no MS-CAN support)")
             }
@@ -545,5 +547,8 @@ class ModuleScanner(private val obd: ObdSession) {
 
         /** Every 11-bit diagnostic request id except the functional broadcast 7DF. */
         val canRequestIds: List<Int> = (0x700..0x7F7).filter { it != 0x7DF }
+
+        /** GMLAN single-wire CAN physical request ids (typical range; experimental). */
+        val gmlanRequestIds: List<Int> = (0x240..0x25F).toList()
     }
 }
