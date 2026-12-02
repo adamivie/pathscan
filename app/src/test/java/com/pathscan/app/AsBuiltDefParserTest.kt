@@ -16,13 +16,17 @@ class AsBuiltDefParserTest {
     @Test
     fun parsesTemplateAndDecodes() {
         val def = AsBuiltDefParser.parse(AsBuiltDefParser.template)
-        assertEquals(1, def.modules.size)
+        assertEquals(3, def.modules.size)
         val block = def.modules[0].blocks.single()
         assertEquals(0xDE00, block.did)
         // byte 3 = 0x01 -> "enabled"
         val decoded = AsBuilt.decodeBlock(block, Hex.parse("00 00 00 01"))
         assertEquals("enabled", decoded.fields.single().label)
         assertEquals("Ford", def.modules[0].match.make)
+        // The template demonstrates the hvac and pats roles the live/status read-outs look for.
+        val roles = def.modules.flatMap { it.blocks }.flatMap { it.fields }.mapNotNull { it.role }.toSet()
+        assertTrue("hvac" in roles)
+        assertTrue("pats_keys" in roles)
     }
 
     @Test
