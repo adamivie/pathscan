@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -195,6 +196,17 @@ fun niceStep(range: Double, target: Int = 6): Double {
 
 // ------------------------------------------------------------------------------------- status pill
 
+/**
+ * A fixed-height slot for a gauge's status pill, so the gauge above does not resize when the
+ * status moves between normal (no pill) and warning/critical (pill shown).
+ */
+@Composable
+private fun PillSlot(status: Status?, pulse: Float) {
+    Box(Modifier.heightIn(min = 26.dp), contentAlignment = Alignment.Center) {
+        if (status != null && status.level != Level.NORMAL) StatusPill(status, pulse)
+    }
+}
+
 @Composable
 fun StatusPill(status: Status, pulse: Float = 1f) {
     val c = zoneColor(status.level).copy(alpha = pulse.coerceIn(0.5f, 1f))
@@ -273,7 +285,7 @@ fun RingGauge(d: GaugeData, sweepToken: Long, modifier: Modifier = Modifier) {
                 TextStyle(fontSize = (dim * 0.065f).toSpUnit(this), color = Tokens.TextSecondary, fontWeight = FontWeight.SemiBold),
             )
         }
-        if (status != null && status.level != Level.NORMAL) StatusPill(status, pulse)
+        PillSlot(status, pulse)
     }
 }
 
@@ -364,7 +376,7 @@ fun DialGauge(d: GaugeData, sweepToken: Long, modifier: Modifier = Modifier) {
             }
             textCentered(m, sub, Offset(c.x, c.y + r * 0.66f), TextStyle(fontSize = (r * 0.1f).toSpUnit(this), color = Tokens.TextSecondary, fontWeight = FontWeight.SemiBold))
         }
-        if (status != null && status.level != Level.NORMAL) StatusPill(status, pulse)
+        PillSlot(status, pulse)
     }
 }
 
