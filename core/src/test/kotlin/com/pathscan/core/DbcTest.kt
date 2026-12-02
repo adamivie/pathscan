@@ -2,6 +2,7 @@ package com.pathscan.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -84,6 +85,18 @@ class DbcTest {
         assertEquals(30.0, decoded.first { it.name == "VehicleSpeed" }.value, 0.0001)
         assertEquals(1.0, decoded.first { it.name == "Direction" }.value, 0.0)
         assertEquals("30 km/h", decoded.first { it.name == "VehicleSpeed" }.formatValue())
+    }
+
+    @Test
+    fun `bundled DBC presets load and parse`() {
+        assertTrue(DbcPresets.all.isNotEmpty())
+        for (p in DbcPresets.all) {
+            val text = DbcPresets.text(p.id)
+            assertNotNull(text, "missing bundled resource for ${p.id}")
+            assertTrue(DbcParser.parse(text).size > 0, "${p.id} parsed no messages")
+        }
+        // The Ford powertrain preset is substantial.
+        assertTrue(DbcParser.parse(DbcPresets.text("ford_cgea12_pt")!!).size > 100)
     }
 
     @Test

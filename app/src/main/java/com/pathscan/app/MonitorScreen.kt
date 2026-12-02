@@ -105,21 +105,34 @@ fun CanMonitorScreen(controller: ScannerController, modifier: Modifier) {
                     style = MaterialTheme.typography.labelMedium, color = Tokens.TextSecondary,
                 )
             }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                com.pathscan.core.DbcPresets.all.forEach { preset ->
+                    FilterChip(
+                        selected = dbc?.source == preset.label,
+                        enabled = !state.running,
+                        onClick = { controller.importDbcPreset(preset.id)?.let { controller.toast(it) } ?: controller.toast("Loaded ${preset.label}") },
+                        label = { Text(preset.label) },
+                    )
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { dbcLauncher.launch("*/*") }, enabled = !state.running) {
                     Text(if (dbc == null) "Load .dbc" else "Replace .dbc")
                 }
                 dbc?.let {
-                    Text("${it.messages} msgs · ${it.signals} signals", style = MaterialTheme.typography.labelMedium, color = Tokens.TextSecondary)
                     OutlinedButton(onClick = { controller.clearDbc() }, enabled = !state.running) { Text("Clear") }
                 }
             }
-            if (dbc == null) {
+            dbc?.let {
                 Text(
-                    "Load a DBC file (e.g. from opendbc) to translate raw frames into named signals like \"VehicleSpeed: 42 km/h\". Read-only.",
-                    style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+                    "${it.source}: ${it.messages} messages · ${it.signals} signals",
+                    style = MaterialTheme.typography.labelMedium, color = Tokens.TextSecondary,
                 )
-            }
+            } ?: Text(
+                "Pick a bundled DBC above (or Load .dbc) to translate raw frames into named signals like " +
+                    "\"VehicleSpeed: 42 km/h\". Reverse-engineered & partial; read-only. Match the DBC's bus to the one you monitor.",
+                style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+            )
         }
         val rows = if (changedOnly) state.entries.filter { it.changedSinceMark } else state.entries
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {

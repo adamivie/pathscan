@@ -17,3 +17,28 @@ only from a verified, make-specific definition.
 OBDex notes that SAE J2012 itself remains copyrighted and that its descriptions are independently
 written, referencing the publicly known code identifiers rather than reproducing the SAE document
 text.
+
+## Bundled DBC presets
+
+`core/src/main/resources/dbc/*.dbc` (`ford_cgea1_2_ptcan_2011.dbc`, `ford_cgea1_2_bodycan_2011.dbc`,
+`nissan_xterra_2011.dbc`) are from [opendbc](https://github.com/commaai/opendbc), used for the CAN
+monitor's optional signal decoding. They are reverse-engineered and partial.
+
+opendbc is distributed under the MIT License:
+
+> Copyright (c) 2020, Comma.ai, Inc.
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction,
+> including without limitation the rights to use, copy, modify, merge, publish, distribute,
+> sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+> NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+> OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
