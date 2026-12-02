@@ -27,7 +27,15 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
         val canModules: Map<Int, Int>
 
         fun canModule(requestId: Int, request: IntArray): List<IntArray>
+
+        /** What a K-line wake-up (fast or 5-baud init) aimed at [address] does. */
+        fun klineInit(address: Int): KLineInit = if (klineModulePresent(address)) KLineInit.OK else KLineInit.ERROR
+
+        /** True while something keeps the K-line busy (every init/request gets BUS BUSY). */
+        val klineBusy: Boolean get() = false
     }
+
+    enum class KLineInit { OK, ERROR, HANG, BUSY }
 
     val commands = CopyOnWriteArrayList<String>()
     val rawWrites = CopyOnWriteArrayList<String>()
@@ -48,6 +56,9 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
     private var kwpSessionWith: Int? = null
 
     private val poison = ByteArray(0)
+
+    /** Sentinel: the adapter went silent (busy) instead of answering. */
+    private val HANG: List<String> = ArrayList()
 
     override fun write(bytes: ByteArray) {
         val s = String(bytes, Charsets.US_ASCII)
@@ -106,7 +117,10 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
             return
         }
         when {
-            cmd.startsWith("AT") -> answer(raw, handleAt(cmd.removePrefix("AT").replace(" ", "")))
+            cmd.startsWith("AT") -> {
+                val lines = handleAt(cmd.removePrefix("AT").replace(" ", ""))
+                if (lines !== HANG) answer(raw, lines)
+            }
             cmd.startsWith("ST") -> answer(raw, handleSt(cmd.removePrefix("ST")))
             cmd.all { it.isLetterOrDigit() } && cmd.length % 2 == 0 && cmd.all { it in "0123456789ABCDEF" } ->
                 answer(raw, handleRequest(Hex.parse(cmd)))
@@ -149,12 +163,19 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
             cmd == "FI" || cmd == "SI" -> {
                 if (cmd == "FI" && protocol != '5') return listOf("?")
                 if (cmd == "SI" && protocol != '4' && protocol != '3') return listOf("?")
-                val target = header?.getOrNull(1)
-                return if (target != null && vehicle.klineModulePresent(target)) {
-                    kwpSessionWith = target
-                    listOf("BUS INIT: OK")
-                } else {
-                    listOf("BUS INIT: ...ERROR")
+                if (vehicle.klineBusy) return listOf("BUS INIT: BUS BUSY")
+                val target = header?.getOrNull(1) ?: return listOf("BUS INIT: ...ERROR")
+                return when (vehicle.klineInit(target)) {
+                    KLineInit.OK -> {
+                        kwpSessionWith = target
+                        listOf("BUS INIT: OK")
+                    }
+                    KLineInit.ERROR -> listOf("BUS INIT: ...ERROR")
+                    KLineInit.BUSY -> listOf("BUS INIT: BUS BUSY")
+                    KLineInit.HANG -> {
+                        busy = true
+                        HANG
+                    }
                 }
             }
             else -> return listOf("OK")
@@ -175,6 +196,7 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
 
     private fun klineRequest(req: IntArray, p: Char): List<String> {
         if (vehicle.protocol == '6') return listOf("BUS INIT: ...ERROR")
+        if (vehicle.klineBusy) return listOf("BUS INIT: .BUS BUSY")
         val physical = header?.takeIf { it[1] != 0x33 && it[1] != 0x6A }
         if (physical != null) {
             val target = physical[1]
@@ -204,6 +226,7 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
         if (vehicle.protocol != '6' && vehicle.canModules.isEmpty()) return listOf("CAN ERROR")
         val h = canHeader
         val answers: List<Pair<Int, IntArray>> = if (h == null || h == 0x7DF) {
+            if (vehicle.protocol != '6') return listOf("NO DATA")
             vehicle.functional(req)
         } else {
             val resp = vehicle.canModules[h] ?: return listOf("NO DATA")
@@ -324,6 +347,71 @@ class CanVehicle(private val vin: String = "1N6AD0EV9AC123456") : FakeElm.Vehicl
             r == listOf(0x18, 0x02, 0xFF, 0x00) -> listOf(intArrayOf(0x58, 0x00))
             r == listOf(0x19, 0x02, 0xFF) -> listOf(intArrayOf(0x59, 0x02, 0xFF, 0xC1, 0x55, 0x00, 0x09))
             r == listOf(0x14, 0xFF, 0xFF, 0xFF) -> listOf(intArrayOf(0x54))
+            else -> listOf(intArrayOf(0x7F, request[0], 0x11))
+        }
+    }
+}
+
+/**
+ * Reproduces the 2005 Pathfinder seen in the first real log: generic OBD-II on ISO 9141-2, a
+ * K-line address 0x10 that accepts a KWP fast init but never answers, an init at 0x18 that hangs
+ * and leaves the K-line busy until the ignition is cycled, and two CAN modules (743/763 and
+ * 74D/76D) that refuse everything with NRC 0x80 until Nissan's session 10 C0 is opened.
+ */
+class Pathfinder2005 : FakeElm.Vehicle {
+    override val protocol = '3'
+    override val canModules: Map<Int, Int> = mapOf(0x743 to 0x763, 0x74D to 0x76D)
+
+    @Volatile var busyAfterHang = false
+    override val klineBusy: Boolean get() = busyAfterHang
+    private val sessionOpen = HashSet<Int>()
+    val moduleCodes = mutableMapOf(0x743 to mutableListOf(intArrayOf(0x91, 0x02, 0x08)), 0x74D to mutableListOf<IntArray>())
+
+    override fun functional(request: IntArray): List<Pair<Int, IntArray>> {
+        val ecm = 0x10
+        return when (request.toList()) {
+            listOf(0x01, 0x00) -> listOf(ecm to intArrayOf(0x41, 0x00, 0xBF, 0x9F, 0xB9, 0x91))
+            listOf(0x01, 0x20) -> listOf(ecm to intArrayOf(0x41, 0x20, 0x80, 0x00, 0x00, 0x00))
+            listOf(0x01, 0x01) -> listOf(ecm to intArrayOf(0x41, 0x01, 0x81, 0x07, 0x65, 0x05))
+            listOf(0x03) -> listOf(ecm to intArrayOf(0x43, 0x12, 0x83, 0, 0, 0, 0))
+            listOf(0x07) -> listOf(ecm to intArrayOf(0x47, 0x04, 0x20, 0x12, 0x83, 0, 0))
+            else -> emptyList()
+        }
+    }
+
+    override fun klineModulePresent(address: Int) = address == 0x10
+
+    override fun klineInit(address: Int): FakeElm.KLineInit = when (address) {
+        0x10 -> FakeElm.KLineInit.OK
+        0x18 -> {
+            busyAfterHang = true
+            FakeElm.KLineInit.HANG
+        }
+        else -> FakeElm.KLineInit.ERROR
+    }
+
+    /** 0x10 accepts the wake-up but stays silent to every request. */
+    override fun klineModule(address: Int, request: IntArray): List<IntArray> = emptyList()
+
+    override fun canModule(requestId: Int, request: IntArray): List<IntArray> {
+        val r = request.toList()
+        if (r == listOf(0x10, 0xC0)) {
+            sessionOpen += requestId
+            return listOf(intArrayOf(0x50, 0xC0))
+        }
+        if (r == listOf(0x10, 0x81)) {
+            sessionOpen -= requestId
+            return listOf(intArrayOf(0x50, 0x81))
+        }
+        if (requestId !in sessionOpen) {
+            // 74D ignores tester-present entirely outside the session; 743 refuses it.
+            if (requestId == 0x74D && r[0] == 0x3E) return emptyList()
+            return listOf(intArrayOf(0x7F, request[0], 0x80))
+        }
+        val codes = moduleCodes.getValue(requestId)
+        return when {
+            r == listOf(0x18, 0x02, 0xFF, 0x00) -> listOf(intArrayOf(0x58, codes.size) + codes.flatMap { it.toList() }.toIntArray())
+            r == listOf(0x14, 0xFF, 0x00) -> { codes.clear(); listOf(intArrayOf(0x54, 0xFF, 0x00)) }
             else -> listOf(intArrayOf(0x7F, request[0], 0x11))
         }
     }

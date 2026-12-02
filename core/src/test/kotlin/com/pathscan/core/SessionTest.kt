@@ -127,6 +127,45 @@ class SessionTest {
     }
 
     @Test
+    fun `2005 Pathfinder log replay - K-line hang and busy bus do not abort, CAN modules read after Nissan session`(): Unit = runBlocking {
+        withTimeout(90_000) {
+            val vehicle = Pathfinder2005()
+            val (fake, obd) = session(vehicle)
+            obd.initializeAdapter()
+            assertEquals(ObdProtocol.ISO_9141_2, obd.connectVehicle())
+            assertEquals(listOf("P1283"), obd.readCodes().stored.getValue(0x10).map { it.code })
+
+            val scanner = ModuleScanner(obd)
+            val k = scanner.scanKLine(ModuleScanner.quickKLineAddresses, trySlowInit = false) {}
+            // 0x10 accepts the wake-up but answers nothing: reported, with its silent exchanges.
+            val silent = k.modules.single()
+            assertEquals(0x10, silent.address)
+            assertNull(silent.dtcService)
+            assertTrue(silent.exchanges.first().startsWith("10 C0 → "), silent.exchanges.toString())
+            // The hang at 0x18 left the line busy: the scan stops early with advice instead of failing.
+            assertTrue(k.notes.any { it.contains("ignition off") }, k.notes.toString())
+            assertTrue(fake.commands.count { it == "ATFI" } < ModuleScanner.quickKLineAddresses.size)
+
+            val c = scanner.scanCan(ModuleScanner.canRequestIds) {}
+            assertEquals(listOf(0x743, 0x74D), c.modules.map { it.address })
+            val m743 = c.modules.first { it.address == 0x743 }
+            assertEquals(0x763, m743.responseId)
+            assertTrue(m743.nissanSession)
+            assertEquals(listOf("B1102"), m743.dtcs.map { it.code })
+            assertEquals(ModuleScanner.DtcService.KWP_18, m743.dtcService)
+            // 74D ignores tester-present; it is found by the session probe instead.
+            assertTrue(c.modules.first { it.address == 0x74D }.dtcs.isEmpty())
+            // Never transmit on an identifier a module answers from.
+            assertFalse(fake.commands.any { it == "ATSH763" || it == "ATSH76D" })
+            // Modules are handed back to their default session after reading.
+            assertTrue(fake.commands.count { it == "1081" } >= 2)
+
+            assertTrue(scanner.clearCanModule(m743))
+            assertTrue(vehicle.moduleCodes.getValue(0x743).isEmpty())
+        }
+    }
+
+    @Test
     fun `timeout recovery interrupts without sending an empty line`(): Unit = runBlocking {
         withTimeout(20_000) {
             val (fake, obd) = session(KLineNissan())

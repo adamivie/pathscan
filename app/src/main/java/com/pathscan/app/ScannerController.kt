@@ -199,17 +199,30 @@ class ScannerController(private val context: Context) {
         _engine.value = EngineState(monitors, codes, emptyList(), LocalDateTime.now())
     }
 
-    fun scanModules(full: Boolean, slowInit: Boolean, includeCan: Boolean) = runOp("Scanning modules") { _, sc ->
-        val addresses = if (full) ModuleScanner.fullKLineAddresses else ModuleScanner.quickKLineAddresses
-        val onProgress: (ModuleScanner.Progress) -> Unit = { p -> _busy.update { Busy("Scanning modules", p) } }
-        val kline = sc.scanKLine(addresses, slowInit, onProgress)
-        _modules.value = ModuleState(kline.modules, kline.notes, LocalDateTime.now(), slowInit)
-        if (includeCan) {
-            val can = sc.scanCan(ModuleScanner.canRequestIds, onProgress)
-            _modules.update { it.copy(modules = it.modules + can.modules, notes = it.notes + can.notes) }
+    /**
+     * CAN first: it only talks to modules that answer and cannot disturb the K-line. The K-line
+     * scan is opt-in because a wake-up aimed at the wrong address can leave the line busy until
+     * the ignition is cycled.
+     */
+    fun scanModules(includeCan: Boolean, includeKLine: Boolean, fullKLine: Boolean, slowInit: Boolean) =
+        runOp("Scanning modules") { _, sc ->
+            if (!includeCan && !includeKLine) {
+                say("Pick CAN, K-line, or both")
+                return@runOp
+            }
+            val onProgress: (ModuleScanner.Progress) -> Unit = { p -> _busy.update { Busy("Scanning modules", p) } }
+            _modules.value = ModuleState(scannedAt = LocalDateTime.now(), lastScanUsedSlowInit = slowInit)
+            if (includeCan) {
+                val can = sc.scanCan(ModuleScanner.canRequestIds, onProgress)
+                _modules.update { it.copy(modules = it.modules + can.modules, notes = it.notes + can.notes) }
+            }
+            if (includeKLine) {
+                val addresses = if (fullKLine) ModuleScanner.fullKLineAddresses else ModuleScanner.quickKLineAddresses
+                val kline = sc.scanKLine(addresses, slowInit, onProgress)
+                _modules.update { it.copy(modules = it.modules + kline.modules, notes = it.notes + kline.notes) }
+            }
+            say("Found ${_modules.value.modules.size} module(s)")
         }
-        say("Found ${_modules.value.modules.size} module(s)")
-    }
 
     fun clearModule(module: ModuleScanner.Module) = runOp("Clearing ${module.label}") { _, sc ->
         val ok = when (module.bus) {
@@ -319,8 +332,10 @@ class ScannerController(private val context: Context) {
         if (m.scannedAt == null) appendLine("  not scanned")
         m.modules.forEach { mod ->
             appendLine("  ${mod.label} — ${mod.roleGuess} — ${mod.initMethod}")
+            appendLine("    Nissan session (10 C0): ${if (mod.nissanSession) "accepted" else "not accepted"}")
             mod.identification?.let { appendLine("    id: $it") }
             appendLine("    ${mod.dtcNote}")
+            mod.exchanges.forEach { appendLine("    $it") }
             mod.dtcs.forEach { d -> appendLine("    ${d.displayCode}  ${describe(d)}${d.status?.let { s -> "  [status ${hex(s)}]" } ?: ""}") }
         }
         m.notes.forEach { appendLine("  note: $it") }

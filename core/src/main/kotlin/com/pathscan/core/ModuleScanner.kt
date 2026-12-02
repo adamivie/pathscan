@@ -2,6 +2,7 @@ package com.pathscan.core
 
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -9,12 +10,15 @@ import kotlinx.coroutines.withContext
  * Finds and reads diagnostic modules beyond the generic OBD-II engine interface.
  *
  * Nissans of this era expose their modules (engine, transmission, ABS, airbag, body...) through
- * Nissan's own "Consult" diagnostics, which on the 16-pin connector is KWP2000 (ISO 14230) on the
- * K-line, addressed per module, and on CAN-equipped models KWP2000/UDS over ISO-TP. Nissan does
- * not publish the module addresses, so instead of trusting a hard-coded table this scanner
- * *probes*: it tries to open a session with each candidate address, records exactly what answers,
- * and then reads codes with standard read-only services. Everything is in the protocol log so an
- * unexpected result can be analysed afterwards.
+ * Nissan's own "Consult" diagnostics: KWP2000-style services, reached either on the K-line
+ * (addressed per module) or on a CAN bus on pins 6/14 (request id N, answers from N + 0x20).
+ * Nissan modules only accept most services inside Nissan's diagnostic session (10 C0); outside it
+ * they answer with negative response 0x80.
+ *
+ * Nissan does not publish the module map, so instead of trusting a hard-coded table this scanner
+ * *probes*: it tries each candidate address, records exactly what answers, and reads codes with
+ * read-only services. Every exchange with a found module is kept in [Module.exchanges] (and the
+ * protocol log) so an unexpected result can be analysed afterwards.
  */
 class ModuleScanner(private val obd: ObdSession) {
 
@@ -35,6 +39,10 @@ class ModuleScanner(private val obd: ObdSession) {
         /** How the codes were read, or why they could not be. */
         val dtcNote: String,
         val dtcService: DtcService?,
+        /** "request → response" summaries of every exchange with this module. */
+        val exchanges: List<String> = emptyList(),
+        /** Whether the module accepted Nissan's diagnostic session (10 C0). */
+        val nissanSession: Boolean = false,
     ) {
         val label: String
             get() = when (bus) {
@@ -57,17 +65,42 @@ class ModuleScanner(private val obd: ObdSession) {
             }
     }
 
-    enum class DtcService { KWP_18, UDS_19 }
+    enum class DtcService { KWP_18, KWP_17, UDS_19 }
 
     data class Progress(val done: Int, val total: Int, val current: String, val found: Int)
 
     data class ScanResult(val modules: List<Module>, val notes: List<String>)
 
+    /** Records exchanges with one module while it is being read. */
+    private class Transcript {
+        val lines = ArrayList<String>()
+        fun add(request: IntArray, responses: List<IntArray>, error: ElmError?) {
+            val answer = when {
+                responses.isNotEmpty() -> responses.joinToString(" | ") { Hex.bytes(it) }
+                error != null -> error.name
+                else -> "nothing from this module"
+            }
+            lines += "${Hex.bytes(request)} → $answer"
+        }
+    }
+
+    private class ModuleReply(val data: List<IntArray>, val error: ElmError?)
+
     // ------------------------------------------------------------------------- K-line
 
+    private sealed interface InitResult {
+        data class Opened(val method: String) : InitResult
+        data object NoAnswer : InitResult
+        data object BusBusy : InitResult
+    }
+
     /**
-     * Probes each address with a KWP2000 fast init (and optionally a 5-baud init).
-     * A responding module is identified (service 1A) and its codes are read (service 18).
+     * Probes each address with a KWP2000 fast init (and optionally a 5-baud init). A responding
+     * module is put into Nissan's diagnostic session, identified, and its codes are read.
+     *
+     * A hung or refused wake-up at one address does not end the scan. If the K-line is reported
+     * busy at several addresses in a row even after waiting, something on the bus is still
+     * transmitting and further probing cannot succeed, so the K-line part stops with a note.
      */
     suspend fun scanKLine(
         addresses: List<Int>,
@@ -77,49 +110,78 @@ class ModuleScanner(private val obd: ObdSession) {
         val found = ArrayList<Module>()
         val notes = ArrayList<String>()
         log.info("K-line module scan: ${addresses.size} addresses, slow init ${if (trySlowInit) "on" else "off"}")
+        var busyStreak = 0
         try {
-            addresses.forEachIndexed { i, addr ->
+            for ((i, addr) in addresses.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 onProgress(Progress(i, addresses.size, "K-line 0x${Hex.byte(addr)}", found.size))
-                val method = openKLine(addr, trySlowInit)
-                if (method != null) {
-                    log.info("module answered at 0x${Hex.byte(addr)} ($method)")
-                    found += readKLineModule(addr, method)
-                    closeKLine()
+                when (val r = openKLine(addr, trySlowInit)) {
+                    is InitResult.Opened -> {
+                        busyStreak = 0
+                        log.info("module answered at 0x${Hex.byte(addr)} (${r.method})")
+                        found += readKLineModule(addr, r.method)
+                        closeKLine()
+                    }
+                    InitResult.NoAnswer -> busyStreak = 0
+                    InitResult.BusBusy -> {
+                        busyStreak++
+                        log.warn("K-line busy at 0x${Hex.byte(addr)} (streak $busyStreak); waiting for it to go quiet")
+                        if (busyStreak >= BUSY_STREAK_LIMIT) {
+                            notes += "Stopped the K-line scan at 0x${Hex.byte(addr)}: the K-line stayed busy (another device kept " +
+                                "transmitting). Turn the ignition off for 10 seconds, then on, before reading codes again."
+                            break
+                        }
+                        delay(BUSY_WAIT_MS)
+                    }
                 }
             }
             onProgress(Progress(addresses.size, addresses.size, "done", found.size))
         } finally {
-            withContext(NonCancellable) { obd.restoreGeneric() }
+            withContext(NonCancellable) { restoreAndNote(notes) }
         }
-        if (found.isEmpty()) notes += "No K-line module answered. Ignition on? Some modules only answer with the engine off."
+        if (found.isEmpty() && notes.isEmpty()) notes += "No K-line module answered."
         return ScanResult(found, notes)
     }
 
-    /** Opens a KWP2000 session to [address]. Returns the init method that worked, or null. */
-    private suspend fun openKLine(address: Int, trySlowInit: Boolean): String? {
+    /** Opens a KWP2000 link to [address]. Timeouts and bus-busy are results, not exceptions. */
+    private suspend fun openKLine(address: Int, trySlowInit: Boolean): InitResult {
         val a = Hex.byte(address)
         elm.at("PC")
         elm.at("SP5")
         elm.at("SH 81 $a F1")
         elm.at("KW0") // Nissan modules may send non-standard key bytes
         elm.at("WM 81 $a F1 3E") // keep-alive goes to this module, not the default functional address
-        if (initOk(elm.at("FI", timeoutMs = 6_000))) return "fast init"
-        if (!trySlowInit) return null
+        when (val fast = initAttempt("FI", 6_000)) {
+            InitResult.NoAnswer -> Unit
+            else -> return fast.withMethod("fast init")
+        }
+        if (!trySlowInit) return InitResult.NoAnswer
         elm.at("PC")
         elm.at("SP4")
         elm.at("IIA $a")
         elm.at("SH 81 $a F1")
         elm.at("KW0")
         elm.at("WM 81 $a F1 3E")
-        if (initOk(elm.at("SI", timeoutMs = 8_000))) return "5-baud init"
-        return null
+        return initAttempt("SI", 8_000).withMethod("5-baud init")
     }
 
-    private fun initOk(reply: ElmReply): Boolean {
-        if (!reply.ok) return false
+    private fun InitResult.withMethod(method: String): InitResult =
+        if (this is InitResult.Opened) InitResult.Opened(method) else this
+
+    private suspend fun initAttempt(command: String, timeoutMs: Long): InitResult {
+        val reply = try {
+            elm.at(command, timeoutMs = timeoutMs)
+        } catch (e: ElmTimeoutException) {
+            // The adapter is stuck trying to initialise, almost always because the line is not
+            // idle. ElmLink has already interrupted it and brought it back to the prompt.
+            return InitResult.BusBusy
+        }
         val text = reply.lines.joinToString(" ").uppercase()
-        return text.contains("OK") && !text.contains("ERROR")
+        return when {
+            text.contains("BUSY") -> InitResult.BusBusy
+            reply.ok && text.contains("OK") && !text.contains("ERROR") -> InitResult.Opened("")
+            else -> InitResult.NoAnswer
+        }
     }
 
     private suspend fun closeKLine() {
@@ -132,41 +194,49 @@ class ModuleScanner(private val obd: ObdSession) {
     }
 
     private suspend fun readKLineModule(address: Int, method: String): Module {
-        val ident = kwpIdentification { payload -> klineRequest(address, payload) }
-        val (dtcs, note, service) = readModuleDtcs { payload -> klineRequest(address, payload) }
-        return Module(Bus.KLINE, address, null, method, ident, dtcs, note, service)
+        val t = Transcript()
+        val send: suspend (IntArray) -> List<IntArray> = { p -> klineRequest(address, p, t) }
+        val session = openNissanSession(send)
+        val ident = kwpIdentification(send)
+        val (dtcs, note, service) = readModuleDtcs(send)
+        return Module(Bus.KLINE, address, null, method, ident, dtcs, note, service, t.lines, session)
     }
 
-    private suspend fun klineRequest(address: Int, payload: IntArray, allowClear: Boolean = false): List<IntArray> {
-        val reply = elm.request(payload, timeoutMs = 5_000, allowClear = allowClear)
-        if (!reply.ok) {
-            log.info("0x${Hex.byte(address)} ${Hex.bytes(payload)}: ${reply.error?.description}")
-            return emptyList()
-        }
-        val parsed = FrameParser.parse(reply.lines, ObdProtocol.Bus.KLINE_14230)
-        parsed.problems.forEach { log.warn(it) }
-        // Only messages from the module we addressed; drop "response pending" placeholders.
-        return parsed.messages.filter { it.source == address && !NegativeResponse.isPending(it.data) }.map { it.data }
+    private suspend fun klineRequest(
+        address: Int,
+        payload: IntArray,
+        transcript: Transcript?,
+        allowClear: Boolean = false,
+    ): List<IntArray> {
+        val r = moduleRequest(payload, ObdProtocol.Bus.KLINE_14230, address, allowClear)
+        transcript?.add(payload, r.data, r.error)
+        return r.data
     }
 
     /** Clears codes in one K-line module (KWP2000 service 14, all groups). */
     suspend fun clearKLineModule(address: Int, trySlowInit: Boolean): Boolean {
+        val notes = ArrayList<String>()
         try {
-            val method = openKLine(address, trySlowInit) ?: return false
-            log.info("clearing codes in module 0x${Hex.byte(address)} ($method)")
-            val resp = klineRequest(address, intArrayOf(0x14, 0xFF, 0x00), allowClear = true)
+            val r = openKLine(address, trySlowInit)
+            if (r !is InitResult.Opened) return false
+            log.info("clearing codes in module 0x${Hex.byte(address)} (${r.method})")
+            val send: suspend (IntArray) -> List<IntArray> = { p -> klineRequest(address, p, null) }
+            openNissanSession(send)
+            val resp = klineRequest(address, intArrayOf(0x14, 0xFF, 0x00), null, allowClear = true)
             closeKLine()
             return reportClear(resp)
         } finally {
-            withContext(NonCancellable) { obd.restoreGeneric() }
+            withContext(NonCancellable) { restoreAndNote(notes) }
         }
     }
 
     // ------------------------------------------------------------------------- CAN
 
     /**
-     * Probes 11-bit CAN request identifiers with tester-present. Aborts quickly if the connector
-     * has no CAN bus (common on pre-2008 K-line vehicles).
+     * Probes 11-bit CAN request identifiers. Each id gets tester-present first and, if nothing
+     * answers, Nissan's diagnostic session request; any reply (positive or negative) proves a
+     * module. Identifiers already seen as answers, and the standard OBD answer range, are never
+     * transmitted on. Aborts quickly if the connector has no CAN bus.
      */
     suspend fun scanCan(requestIds: List<Int>, onProgress: (Progress) -> Unit): ScanResult {
         val notes = ArrayList<String>()
@@ -184,34 +254,50 @@ class ModuleScanner(private val obd: ObdSession) {
             for ((i, req) in requestIds.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 onProgress(Progress(i, requestIds.size, "CAN ${"%03X".format(req)}", responders.size))
+                if (req in responders.values || req in 0x7E8..0x7EF) continue
                 elm.at("SH ${"%03X".format(req)}")
-                val reply = elm.request(intArrayOf(0x3E, 0x01), timeoutMs = 3_000)
-                if (reply.error == ElmError.CAN_ERROR || reply.error == ElmError.BUS_ERROR) {
-                    notes += "No CAN bus on the diagnostic connector (adapter reported ${reply.error.description.lowercase()}). " +
-                        "This vehicle's modules are K-line only."
-                    return ScanResult(emptyList(), notes)
+                var answerFrom: Int? = null
+                for (probe in listOf(TESTER_PRESENT, NISSAN_SESSION)) {
+                    val reply = elm.request(probe, timeoutMs = 3_000)
+                    if (reply.error == ElmError.CAN_ERROR || reply.error == ElmError.BUS_ERROR) {
+                        notes += "No CAN bus on the diagnostic connector (adapter reported ${reply.error.description.lowercase()})."
+                        return ScanResult(emptyList(), notes)
+                    }
+                    if (!reply.ok) continue
+                    val answer = FrameParser.parse(reply.lines, ObdProtocol.Bus.CAN_11).messages.firstOrNull { it.source != req }
+                    if (answer != null) {
+                        answerFrom = answer.source
+                        break
+                    }
                 }
-                if (!reply.ok) continue
-                val parsed = FrameParser.parse(reply.lines, ObdProtocol.Bus.CAN_11)
-                val answer = parsed.messages.firstOrNull { it.source != req }
-                if (answer != null) {
-                    log.info("CAN module answered request ${"%03X".format(req)} from ${"%03X".format(answer.source)}")
-                    responders[req] = answer.source
+                if (answerFrom != null) {
+                    log.info("CAN module answered request ${"%03X".format(req)} from ${"%03X".format(answerFrom)}")
+                    responders[req] = answerFrom
                 }
             }
             elm.at("ST 32")
             for ((req, resp) in responders) {
                 currentCoroutineContext().ensureActive()
-                selectCanModule(req, resp)
-                val ident = kwpIdentification { payload -> canRequest(resp, payload) }
-                val (dtcs, note, service) = readModuleDtcs { payload -> canRequest(resp, payload) }
-                found += Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service)
+                onProgress(Progress(requestIds.size, requestIds.size, "reading ${"%03X".format(req)}", responders.size))
+                found += readCanModule(req, resp)
             }
             onProgress(Progress(requestIds.size, requestIds.size, "done", found.size))
         } finally {
-            withContext(NonCancellable) { obd.restoreGeneric() }
+            withContext(NonCancellable) { restoreAndNote(notes) }
         }
+        if (found.isEmpty() && notes.isEmpty()) notes += "No CAN module answered."
         return ScanResult(found, notes)
+    }
+
+    private suspend fun readCanModule(req: Int, resp: Int): Module {
+        selectCanModule(req, resp)
+        val t = Transcript()
+        val send: suspend (IntArray) -> List<IntArray> = { p -> canRequest(resp, p, t) }
+        val session = openNissanSession(send)
+        val ident = kwpIdentification(send)
+        val (dtcs, note, service) = readModuleDtcs(send)
+        if (session) send(DEFAULT_SESSION) // hand the module back to its normal state
+        return Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service, t.lines, session)
     }
 
     private suspend fun selectCanModule(req: Int, resp: Int) {
@@ -225,35 +311,75 @@ class ModuleScanner(private val obd: ObdSession) {
         elm.at("FCSM 1")
     }
 
-    private suspend fun canRequest(resp: Int, payload: IntArray, allowClear: Boolean = false): List<IntArray> {
-        val reply = elm.request(payload, timeoutMs = 5_000, allowClear = allowClear)
-        if (!reply.ok) {
-            log.info("${"%03X".format(resp)} ${Hex.bytes(payload)}: ${reply.error?.description}")
-            return emptyList()
-        }
-        val parsed = FrameParser.parse(reply.lines, ObdProtocol.Bus.CAN_11)
-        parsed.problems.forEach { log.warn(it) }
-        return parsed.messages.filter { it.source == resp && !NegativeResponse.isPending(it.data) }.map { it.data }
+    private suspend fun canRequest(
+        resp: Int,
+        payload: IntArray,
+        transcript: Transcript?,
+        allowClear: Boolean = false,
+    ): List<IntArray> {
+        val r = moduleRequest(payload, ObdProtocol.Bus.CAN_11, resp, allowClear)
+        transcript?.add(payload, r.data, r.error)
+        return r.data
     }
 
     /** Clears codes in one CAN module, using whichever service family it answered to. */
     suspend fun clearCanModule(module: Module): Boolean {
         val resp = module.responseId ?: return false
+        val notes = ArrayList<String>()
         try {
             elm.at("PC")
             elm.at("SP6")
             elm.at("CAF1")
             elm.at("H1")
             selectCanModule(module.address, resp)
+            val send: suspend (IntArray) -> List<IntArray> = { p -> canRequest(resp, p, null) }
+            if (module.nissanSession) openNissanSession(send)
             val payload = if (module.dtcService == DtcService.UDS_19) intArrayOf(0x14, 0xFF, 0xFF, 0xFF) else intArrayOf(0x14, 0xFF, 0x00)
             log.info("clearing codes in CAN module ${"%03X".format(module.address)}")
-            return reportClear(canRequest(resp, payload, allowClear = true))
+            val ok = reportClear(canRequest(resp, payload, null, allowClear = true))
+            if (module.nissanSession) send(DEFAULT_SESSION)
+            return ok
         } finally {
-            withContext(NonCancellable) { obd.restoreGeneric() }
+            withContext(NonCancellable) { restoreAndNote(notes) }
         }
     }
 
     // ------------------------------------------------------------------------- shared
+
+    private suspend fun moduleRequest(payload: IntArray, bus: ObdProtocol.Bus, source: Int, allowClear: Boolean): ModuleReply {
+        val reply = try {
+            elm.request(payload, timeoutMs = 5_000, allowClear = allowClear)
+        } catch (e: ElmTimeoutException) {
+            log.warn("${Hex.bytes(payload)}: adapter timeout")
+            return ModuleReply(emptyList(), ElmError.STOPPED)
+        }
+        if (!reply.ok) {
+            log.info("${"%X".format(source)} ${Hex.bytes(payload)}: ${reply.error?.description}")
+            return ModuleReply(emptyList(), reply.error)
+        }
+        val parsed = FrameParser.parse(reply.lines, bus)
+        parsed.problems.forEach { log.warn(it) }
+        // Only messages from the module we addressed; drop "response pending" placeholders.
+        val data = parsed.messages.filter { it.source == source && !NegativeResponse.isPending(it.data) }.map { it.data }
+        return ModuleReply(data, null)
+    }
+
+    /** Requests Nissan's diagnostic session. True when the module confirms it (50 C0). */
+    private suspend fun openNissanSession(send: suspend (IntArray) -> List<IntArray>): Boolean {
+        val responses = send(NISSAN_SESSION)
+        val ok = responses.any { it.size >= 2 && it[0] == 0x50 && it[1] == 0xC0 }
+        responses.firstOrNull { NegativeResponse.isNegative(it, 0x10) }?.let {
+            log.info("module refused Nissan session: ${NegativeResponse.describe(it[2])}")
+        }
+        return ok
+    }
+
+    private suspend fun restoreAndNote(notes: MutableList<String>) {
+        val error = obd.restoreGeneric()
+        if (error == ElmError.BUS_BUSY && notes.none { it.contains("ignition off") }) {
+            notes += "The engine K-line is busy after the scan. Turn the ignition off for 10 seconds, then on, before reading engine codes."
+        }
+    }
 
     private fun reportClear(responses: List<IntArray>): Boolean {
         if (responses.any { it.firstOrNull() == 0x54 }) return true
@@ -275,30 +401,37 @@ class ModuleScanner(private val obd: ObdSession) {
     }
 
     /**
-     * Reads trouble codes with KWP2000 service 18 (readDTCByStatus), falling back to UDS service
-     * 19 02 (reportDTCByStatusMask) when the module rejects 18 as unsupported.
+     * Reads trouble codes, trying in order KWP2000 readDTCByStatus (18), KWP2000
+     * readStatusOfDTC (17), then UDS reportDTCByStatusMask (19 02). The first positive answer wins.
      */
     private suspend fun readModuleDtcs(send: suspend (IntArray) -> List<IntArray>): Triple<List<Dtc>, String, DtcService?> {
         for (request in listOf(intArrayOf(0x18, 0x02, 0xFF, 0x00), intArrayOf(0x18, 0x00, 0xFF, 0x00))) {
-            val responses = send(request)
-            val positive = responses.filter { it.firstOrNull() == 0x58 }
+            val positive = send(request).filter { it.firstOrNull() == 0x58 }
             if (positive.isNotEmpty()) {
-                val dtcs = positive.flatMap { parseKwpDtcs(it) }.distinct()
-                return Triple(dtcs, "read with KWP2000 ${Hex.bytes(request)}", DtcService.KWP_18)
+                return Triple(positive.flatMap { parseKwpDtcs(it) }.distinct(), "read with KWP2000 ${Hex.bytes(request)}", DtcService.KWP_18)
             }
-            val neg = responses.firstOrNull { NegativeResponse.isNegative(it, 0x18) }
-            if (neg == null) continue
-            if (neg[2] == 0x11) break // service unsupported: try UDS
+        }
+        val status = send(intArrayOf(0x17, 0xFF, 0x00)).filter { it.firstOrNull() == 0x57 }
+        if (status.isNotEmpty()) {
+            return Triple(status.flatMap { parseKwpDtcs(it) }.distinct(), "read with KWP2000 17 FF 00", DtcService.KWP_17)
         }
         val uds = send(intArrayOf(0x19, 0x02, 0xFF)).filter { it.firstOrNull() == 0x59 }
         if (uds.isNotEmpty()) {
             return Triple(uds.flatMap { parseUdsDtcs(it) }.distinct(), "read with UDS 19 02 FF", DtcService.UDS_19)
         }
-        return Triple(emptyList(), "module answered but did not accept a read-codes request (see log)", null)
+        return Triple(emptyList(), "module answered but did not accept a read-codes request (see exchanges)", null)
     }
 
     companion object {
-        /** KWP2000 58 response: count, then (hi, lo, status) triplets. */
+        /** Nissan's diagnostic session; most services are refused (NRC 0x80) outside it. */
+        val NISSAN_SESSION = intArrayOf(0x10, 0xC0)
+        val DEFAULT_SESSION = intArrayOf(0x10, 0x81)
+        val TESTER_PRESENT = intArrayOf(0x3E, 0x01)
+
+        private const val BUSY_STREAK_LIMIT = 3
+        private const val BUSY_WAIT_MS = 2_000L
+
+        /** KWP2000 58/57 response: count, then (hi, lo, status) triplets. */
         fun parseKwpDtcs(data: IntArray): List<Dtc> {
             if (data.size < 2) return emptyList()
             val out = ArrayList<Dtc>()

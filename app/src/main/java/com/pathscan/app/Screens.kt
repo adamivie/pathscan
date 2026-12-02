@@ -285,9 +285,10 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
         val state by controller.modules.collectAsStateWithLifecycle()
         val busy by controller.busy.collectAsStateWithLifecycle()
         val context = LocalContext.current
+        var includeCan by rememberSaveable { mutableStateOf(true) }
+        var includeKLine by rememberSaveable { mutableStateOf(false) }
         var full by rememberSaveable { mutableStateOf(false) }
         var slowInit by rememberSaveable { mutableStateOf(false) }
-        var includeCan by rememberSaveable { mutableStateOf(true) }
         var clearTarget by remember { mutableStateOf<ModuleScanner.Module?>(null) }
 
         Column(
@@ -301,11 +302,22 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
                         "Only read requests are sent. After a scan, share the log so the module map can be refined.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                CheckRow("Full address sweep (slow, ~5-10 min)", full) { full = it }
-                CheckRow("Also try 5-baud init (slower; for older modules)", slowInit) { slowInit = it }
-                CheckRow("Also probe CAN bus (stops at once if absent)", includeCan) { includeCan = it }
+                CheckRow("CAN bus modules (recommended, ~1 min)", includeCan) { includeCan = it }
+                CheckRow("K-line modules", includeKLine) { includeKLine = it }
+                if (includeKLine) {
+                    Text(
+                        "K-line probing can leave the engine's K-line busy until you turn the ignition off for 10 seconds and back on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    CheckRow("Full K-line address sweep (slow, ~5-10 min)", full) { full = it }
+                    CheckRow("Also try 5-baud init (slower)", slowInit) { slowInit = it }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { controller.scanModules(full, slowInit, includeCan) }, enabled = busy == null) { Text("Scan modules") }
+                    Button(
+                        onClick = { controller.scanModules(includeCan, includeKLine, full, slowInit) },
+                        enabled = busy == null && (includeCan || includeKLine),
+                    ) { Text("Scan modules") }
                     OutlinedButton(onClick = { shareText(context, "pathscan-report", controller.reportText()) }, enabled = state.scannedAt != null) { Text("Share") }
                 }
             }
@@ -314,6 +326,10 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
                 Section(m.label) {
                     Text("Likely role: ${m.roleGuess}", style = MaterialTheme.typography.bodySmall)
                     Text("Connected by: ${m.initMethod}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Nissan diagnostic session: ${if (m.nissanSession) "accepted" else "not accepted"}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     m.identification?.let { Text("Identification: $it", style = MaterialTheme.typography.bodySmall) }
                     Text(m.dtcNote, style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider()
@@ -323,6 +339,15 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
                     }
                     if (m.dtcService != null && m.dtcs.isNotEmpty()) {
                         OutlinedButton(onClick = { clearTarget = m }, enabled = busy == null) { Text("Clear this module's codes") }
+                    }
+                    if (m.exchanges.isNotEmpty()) {
+                        var open by remember(m.label) { mutableStateOf(false) }
+                        TextButton(onClick = { open = !open }) { Text(if (open) "Hide exchanges" else "Show exchanges") }
+                        if (open) {
+                            m.exchanges.forEach {
+                                Text(it, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }

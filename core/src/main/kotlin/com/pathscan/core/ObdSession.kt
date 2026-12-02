@@ -110,14 +110,20 @@ class ObdSession(val elm: ElmLink) {
      * Puts the adapter back into generic OBD-II mode after a module scan changed headers,
      * filters or protocol.
      */
-    suspend fun restoreGeneric() {
-        val p = protocol ?: return
+    suspend fun restoreGeneric(): ElmError? {
+        val p = protocol ?: return null
         elm.at("PC")
         elm.at("D")
         applyBaseSettings()
         elm.at("SP${p.elmCode}")
-        val probe = elm.request(intArrayOf(0x01, 0x00), timeoutMs = 20_000)
+        val probe = try {
+            elm.request(intArrayOf(0x01, 0x00), timeoutMs = 20_000)
+        } catch (e: ElmTimeoutException) {
+            log.warn("vehicle did not answer after restoring generic mode: adapter timeout")
+            return ElmError.STOPPED
+        }
         if (!probe.ok) log.warn("vehicle did not answer after restoring generic mode: ${probe.error?.description}")
+        return probe.error
     }
 
     suspend fun query(payload: IntArray, timeoutMs: Long = 5_000, allowClear: Boolean = false): ObdResponse {
