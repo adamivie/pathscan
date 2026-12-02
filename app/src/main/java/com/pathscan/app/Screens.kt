@@ -1,0 +1,433 @@
+package com.pathscan.app
+
+import android.bluetooth.BluetoothDevice
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pathscan.core.Dtc
+import com.pathscan.core.ModuleScanner
+import com.pathscan.core.ProtocolLog
+import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+private typealias Conn = ScannerController.Connection
+
+// ------------------------------------------------------------------------------ shared bits
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun NeedsVehicle(connection: Conn, modifier: Modifier, content: @Composable () -> Unit) {
+    val ready = connection is ScannerController.Connection.Connected && connection.protocol != null
+    if (ready) {
+        content()
+    } else {
+        Column(modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Not connected to the vehicle", style = MaterialTheme.typography.titleMedium)
+            Text("Plug the OBDLink into the connector under the dash, turn the ignition ON (engine can be off), then connect on the Connect tab.")
+        }
+    }
+}
+
+@Composable
+private fun DtcRow(dtc: Dtc, description: String, extra: String? = null) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(dtc.displayCode, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Spacer(Modifier.width(12.dp))
+            Text(description, style = MaterialTheme.typography.bodyMedium)
+        }
+        if (extra != null) Text(extra, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+private val stamp: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
+
+/** Writes [text] to the app cache and opens the Android share sheet for it. */
+fun shareText(context: Context, baseName: String, text: String) {
+    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    val file = File(dir, "$baseName-${LocalDateTime.now().format(stamp)}.txt")
+    file.writeText(text)
+    val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, file.name)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, "Share ${file.name}"))
+}
+
+// ------------------------------------------------------------------------------ connect
+
+@Composable
+fun ConnectScreen(
+    controller: ScannerController,
+    connection: Conn,
+    permissionGranted: Boolean,
+    requestPermission: () -> Unit,
+    openBluetoothSettings: () -> Unit,
+    bondedDevices: () -> List<BluetoothDevice>,
+    modifier: Modifier,
+) {
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when (connection) {
+            is ScannerController.Connection.Connected -> {
+                Section("Adapter") {
+                    Text(connection.deviceName)
+                    Text(connection.adapter.deviceDescription ?: connection.adapter.elmVersion)
+                    connection.adapter.batteryVoltage?.let { Text("Battery: $it") }
+                }
+                Section("Vehicle") {
+                    if (connection.protocol != null) {
+                        Text("Protocol: ${connection.protocol.label}")
+                        Text("VIN: ${connection.vin ?: "not reported"}")
+                    } else {
+                        Text(connection.vehicleError ?: "Vehicle not detected yet")
+                        Button(onClick = { controller.retryVehicle() }) { Text("Try vehicle again") }
+                    }
+                }
+                OutlinedButton(onClick = { controller.disconnect() }) { Text("Disconnect") }
+            }
+            is ScannerController.Connection.Connecting -> Text("Connecting to ${connection.deviceName}…")
+            ScannerController.Connection.Disconnected -> {
+                if (!permissionGranted) {
+                    Section("Bluetooth permission needed") {
+                        Text("PathScan needs permission to talk to your paired OBDLink. It does not scan for or locate other devices.")
+                        Button(onClick = requestPermission) { Text("Grant permission") }
+                    }
+                } else {
+                    var refresh by remember { mutableIntStateOf(0) }
+                    val devices = remember(refresh, permissionGranted) { bondedDevices() }
+                    val sorted = devices.sortedByDescending { ScannerController.deviceName(it).contains("OBD", ignoreCase = true) }
+                    Section("Paired adapters") {
+                        if (sorted.isEmpty()) {
+                            Text("No paired Bluetooth devices. Pair the OBDLink MX+ first: press its connect button, then pair it in Android Bluetooth settings.")
+                        }
+                        sorted.forEach { d ->
+                            val name = ScannerController.deviceName(d)
+                            OutlinedButton(onClick = { controller.connect(d) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("$name  (${d.address})")
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = openBluetoothSettings) { Text("Bluetooth settings") }
+                            TextButton(onClick = { refresh++ }) { Text("Refresh") }
+                        }
+                    }
+                }
+                Section("Before you connect") {
+                    Text("1. Plug the OBDLink into the diagnostic connector under the dash.")
+                    Text("2. Turn the ignition ON. The engine can be off for reading codes.")
+                    Text("3. Tap your adapter above. The first connection to a K-line vehicle can take 10-20 seconds while the protocol is detected.")
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------ engine
+
+@Composable
+fun EngineScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
+    NeedsVehicle(connection, modifier) {
+        val state by controller.engine.collectAsStateWithLifecycle()
+        val busy by controller.busy.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        var confirmClear by remember { mutableStateOf(false) }
+
+        Column(
+            modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { controller.readEngine() }, enabled = busy == null) { Text("Read codes") }
+                OutlinedButton(onClick = { confirmClear = true }, enabled = busy == null && state.readAt != null) { Text("Clear codes") }
+                OutlinedButton(onClick = { shareText(context, "pathscan-report", controller.reportText()) }, enabled = state.readAt != null) { Text("Share") }
+            }
+            if (state.readAt == null) {
+                Text("Tap Read codes to read stored, pending and permanent codes, the check-engine light status, readiness monitors and the freeze frame.")
+            }
+            state.monitors.forEach { m ->
+                Section("Check-engine light: ${if (m.milOn) "ON" else "off"}") {
+                    Text("${m.storedCodeCount} code(s) reported by ECU ${ScannerController.hex(m.source)}")
+                    Spacer(Modifier.height(4.dp))
+                    Text("Readiness monitors", fontWeight = FontWeight.SemiBold)
+                    m.monitors.forEach {
+                        Row {
+                            Text(it.name, Modifier.weight(1f))
+                            Text(
+                                if (it.complete) "ready" else "not ready",
+                                color = if (it.complete) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+            state.codes?.let { c ->
+                CodeSection("Stored codes", c.stored, controller)
+                CodeSection("Pending codes", c.pending, controller)
+                c.permanent?.let { CodeSection("Permanent codes", it, controller) }
+            }
+            state.freezeFrames.forEach { f ->
+                Section("Freeze frame (${f.trigger.code})") {
+                    if (f.values.isEmpty()) Text("No freeze-frame values returned")
+                    f.values.forEach { (pid, v) ->
+                        Row {
+                            Text(pid.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            Text(pid.format(v), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (confirmClear) {
+            ConfirmDialog(
+                title = "Clear engine codes?",
+                body = "This turns off the check-engine light and also erases the freeze frame and resets every readiness monitor to \"not ready\". " +
+                    "The vehicle will fail an emissions inspection until it has been driven enough to complete them again. " +
+                    "The ignition should be ON with the engine OFF. If the fault is still present the code will come back.",
+                confirm = "Clear codes",
+                onConfirm = { controller.clearEngine() },
+                onDismiss = { confirmClear = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CodeSection(title: String, codes: Map<Int, List<Dtc>>, controller: ScannerController) {
+    val all = codes.flatMap { (src, list) -> list.map { src to it } }
+    Section("$title (${all.size})") {
+        if (all.isEmpty()) Text("None")
+        all.forEach { (src, d) ->
+            DtcRow(d, controller.describe(d), if (codes.size > 1) "ECU ${ScannerController.hex(src)}" else null)
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------ modules
+
+@Composable
+fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
+    NeedsVehicle(connection, modifier) {
+        val state by controller.modules.collectAsStateWithLifecycle()
+        val busy by controller.busy.collectAsStateWithLifecycle()
+        val context = LocalContext.current
+        var full by rememberSaveable { mutableStateOf(false) }
+        var slowInit by rememberSaveable { mutableStateOf(false) }
+        var includeCan by rememberSaveable { mutableStateOf(true) }
+        var clearTarget by remember { mutableStateOf<ModuleScanner.Module?>(null) }
+
+        Column(
+            modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Section("Nissan module scan (experimental)") {
+                Text(
+                    "Searches for the truck's other control modules (ABS, airbag, transmission, body…) and reads their codes. " +
+                        "Nissan does not publish how to address these, so the scan tries each likely address and records exactly what answers. " +
+                        "Only read requests are sent. After a scan, share the log so the module map can be refined.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                CheckRow("Full address sweep (slow, ~5-10 min)", full) { full = it }
+                CheckRow("Also try 5-baud init (slower; for older modules)", slowInit) { slowInit = it }
+                CheckRow("Also probe CAN bus (stops at once if absent)", includeCan) { includeCan = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { controller.scanModules(full, slowInit, includeCan) }, enabled = busy == null) { Text("Scan modules") }
+                    OutlinedButton(onClick = { shareText(context, "pathscan-report", controller.reportText()) }, enabled = state.scannedAt != null) { Text("Share") }
+                }
+            }
+            state.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            state.modules.forEach { m ->
+                Section(m.label) {
+                    Text("Likely role: ${m.roleGuess}", style = MaterialTheme.typography.bodySmall)
+                    Text("Connected by: ${m.initMethod}", style = MaterialTheme.typography.bodySmall)
+                    m.identification?.let { Text("Identification: $it", style = MaterialTheme.typography.bodySmall) }
+                    Text(m.dtcNote, style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                    if (m.dtcService != null && m.dtcs.isEmpty()) Text("No codes stored")
+                    m.dtcs.forEach { d ->
+                        DtcRow(d, controller.describe(d), d.status?.let { "status byte ${ScannerController.hex(it)}" })
+                    }
+                    if (m.dtcService != null && m.dtcs.isNotEmpty()) {
+                        OutlinedButton(onClick = { clearTarget = m }, enabled = busy == null) { Text("Clear this module's codes") }
+                    }
+                }
+            }
+        }
+
+        clearTarget?.let { m ->
+            ConfirmDialog(
+                title = "Clear codes in ${m.label}?",
+                body = "Sends the standard clear-diagnostic-information request to this one module only. " +
+                    "Ignition ON, engine OFF. If the fault is still present the code (and any warning light) will return. " +
+                    "Write the codes down or share the report first.",
+                confirm = "Clear",
+                onConfirm = { controller.clearModule(m) },
+                onDismiss = { clearTarget = null },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = checked, onCheckedChange = onChange)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+// ------------------------------------------------------------------------------ live
+
+@Composable
+fun LiveScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
+    NeedsVehicle(connection, modifier) {
+        val values by controller.live.collectAsStateWithLifecycle()
+        val running by controller.liveRunning.collectAsStateWithLifecycle()
+        val busy by controller.busy.collectAsStateWithLifecycle()
+        Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (running) {
+                    Button(onClick = { controller.stopLive() }) { Text("Stop") }
+                } else {
+                    Button(onClick = { controller.startLive() }, enabled = busy == null) { Text("Start live data") }
+                }
+            }
+            if (values.isEmpty() && !running) Text("Shows every parameter the engine computer reports as supported. K-line is slow, so each value refreshes roughly every 1-3 seconds.")
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(values, key = { it.pid.id }) { v ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(v.pid.name, Modifier.weight(1f))
+                        Text(v.pid.format(v.value), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------ log + console
+
+@Composable
+fun LogScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
+    val entries by controller.log.entries.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    var input by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(entries.size) {
+        if (entries.isNotEmpty()) listState.scrollToItem(entries.size - 1)
+    }
+
+    Column(modifier.padding(horizontal = 8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            Button(onClick = {
+                shareText(context, "pathscan-log", controller.log.export(controller.sessionHeader() + "\n\n" + controller.reportText()))
+            }) { Text("Share log") }
+            OutlinedButton(onClick = { controller.log.clear() }) { Text("Clear") }
+        }
+        LazyColumn(state = listState, modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+            items(entries.size) { i ->
+                val e = entries[i]
+                Text(
+                    ProtocolLog.format(e),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = when (e.kind) {
+                        ProtocolLog.Kind.TX -> MaterialTheme.colorScheme.primary
+                        ProtocolLog.Kind.ERROR -> MaterialTheme.colorScheme.error
+                        ProtocolLog.Kind.WARN -> Color(0xFFC77700)
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+        }
+        if (connection is ScannerController.Connection.Connected) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it.uppercase() },
+                label = { Text("Console (AT command or read request, e.g. 0100)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (input.isNotBlank()) controller.console(input, allowClear = false)
+                    input = ""
+                }),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
+        }
+    }
+}

@@ -1,0 +1,173 @@
+package com.pathscan.core
+
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+/** End-to-end: real ElmLink + ObdSession + ModuleScanner against the simulated adapter. */
+class SessionTest {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @AfterTest
+    fun tearDown() = scope.cancel()
+
+    private fun session(vehicle: FakeElm.Vehicle): Pair<FakeElm, ObdSession> {
+        val fake = FakeElm(vehicle)
+        val link = ElmLink(fake, ProtocolLog(), scope)
+        return fake to ObdSession(link)
+    }
+
+    @Test
+    fun `K-line Nissan generic OBD-II read`(): Unit = runBlocking {
+        withTimeout(20_000) {
+            val (fake, obd) = session(KLineNissan())
+            val info = obd.initializeAdapter()
+            assertEquals("OBDLink MX+ r2.3", info.deviceDescription)
+            assertEquals(ObdProtocol.ISO_14230_FAST, obd.connectVehicle())
+            assertEquals(0x10, obd.primaryEcu)
+            assertTrue(0x0C in obd.supportedPids.getValue(0x10))
+            assertTrue(0x21 in obd.supportedPids.getValue(0x10), "follow-on PID range 21-40 read")
+
+            val status = obd.readMonitorStatus().single()
+            assertTrue(status.milOn)
+            assertEquals(2, status.storedCodeCount)
+
+            val codes = obd.readCodes()
+            assertEquals(listOf("P0335", "P0171"), codes.stored.getValue(0x10).map { it.code })
+            assertEquals(emptyList(), codes.pending.getValue(0x10))
+            assertNull(codes.permanent, "mode 0A is not requested on K-line")
+
+            assertEquals("5N1AR18W05C712345", obd.readVin())
+
+            val ff = obd.readFreezeFrames().single()
+            assertEquals("P0335", ff.trigger.code)
+            assertEquals(750.0, ff.values.first { it.first.id == 0x0C }.second)
+
+            assertTrue(obd.clearCodes())
+            assertTrue(obd.readCodes().stored.getValue(0x10).isEmpty())
+
+            assertFalse(fake.commands.contains(""), "an empty line would make the adapter repeat a command")
+        }
+    }
+
+    @Test
+    fun `K-line module scan finds the module, reads and clears its codes, and restores generic mode`(): Unit = runBlocking {
+        withTimeout(30_000) {
+            val vehicle = KLineNissan()
+            val (fake, obd) = session(vehicle)
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            val scanner = ModuleScanner(obd)
+            val result = scanner.scanKLine(listOf(0x10, 0x18, 0x28), trySlowInit = false) {}
+            assertEquals(listOf(0x10, 0x28), result.modules.map { it.address })
+            val abs = result.modules.first { it.address == 0x28 }
+            assertEquals("47660-ZP50A", abs.identification)
+            assertEquals(listOf("C1101"), abs.dtcs.map { it.code })
+            assertEquals(0xE0, abs.dtcs.single().status)
+            assertTrue(abs.roleGuess.startsWith("brakes"))
+
+            // Generic requests work again after the scan changed headers.
+            assertEquals(listOf("P0335", "P0171"), obd.readCodes().stored.getValue(0x10).map { it.code })
+
+            assertTrue(scanner.clearKLineModule(0x28, trySlowInit = false))
+            assertTrue(vehicle.moduleCodes.isEmpty())
+            assertEquals(2, vehicle.storedCodes.size, "clearing one module must not touch the engine codes")
+            assertTrue(fake.commands.any { it == "14FF00" })
+        }
+    }
+
+    @Test
+    fun `CAN scan on a K-line-only vehicle stops immediately`(): Unit = runBlocking {
+        withTimeout(20_000) {
+            val (fake, obd) = session(KLineNissan())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            val result = ModuleScanner(obd).scanCan(ModuleScanner.canRequestIds) {}
+            assertTrue(result.modules.isEmpty())
+            assertTrue(result.notes.single().contains("No CAN bus"))
+            assertEquals(1, fake.commands.count { it == "3E01" })
+        }
+    }
+
+    @Test
+    fun `CAN vehicle generic read and module scan with UDS fallback`(): Unit = runBlocking {
+        withTimeout(30_000) {
+            val (_, obd) = session(CanVehicle())
+            obd.initializeAdapter()
+            assertEquals(ObdProtocol.CAN_11_500, obd.connectVehicle())
+            val codes = obd.readCodes()
+            assertEquals(listOf("P0011"), codes.stored.getValue(0x7E8).map { it.code })
+            assertEquals(listOf("P0011"), codes.permanent!!.getValue(0x7E8).map { it.code })
+            assertEquals("1N6AD0EV9AC123456", obd.readVin())
+
+            val scanner = ModuleScanner(obd)
+            val result = scanner.scanCan(listOf(0x7E0, 0x740, 0x743)) {}
+            assertEquals(listOf(0x7E0, 0x743), result.modules.map { it.address })
+            val m = result.modules.first { it.address == 0x743 }
+            assertEquals(0x763, m.responseId)
+            assertEquals(ModuleScanner.DtcService.UDS_19, m.dtcService)
+            assertEquals("U0155-00", m.dtcs.single().displayCode)
+            assertTrue(scanner.clearCanModule(m))
+        }
+    }
+
+    @Test
+    fun `timeout recovery interrupts without sending an empty line`(): Unit = runBlocking {
+        withTimeout(20_000) {
+            val (fake, obd) = session(KLineNissan())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            fake.hangOn = "0101"
+            assertFailsWith<ElmTimeoutException> { obd.elm.request(intArrayOf(0x01, 0x01), timeoutMs = 300) }
+            fake.hangOn = null
+            // The link is usable afterwards and the next answer is not stale.
+            assertEquals(listOf("P0335", "P0171"), obd.readCodes().stored.getValue(0x10).map { it.code })
+            assertFalse(fake.commands.contains(""))
+        }
+    }
+
+    @Test
+    fun `cancelled module scan still restores generic mode`(): Unit = runBlocking {
+        withTimeout(20_000) {
+            val (fake, obd) = session(KLineNissan())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            val job = scope.async {
+                ModuleScanner(obd).scanKLine(ModuleScanner.fullKLineAddresses, trySlowInit = false) {}
+            }
+            while (fake.commands.count { it == "ATFI" } < 3) delay(5)
+            job.cancelAndJoin()
+            val sinceCancel = fake.commands.takeLast(10)
+            assertTrue(sinceCancel.contains("ATD"), "restore ran: $sinceCancel")
+            assertNotNull(obd.readCodes().stored[0x10])
+        }
+    }
+
+    @Test
+    fun `policy violations never reach the adapter`(): Unit = runBlocking {
+        withTimeout(10_000) {
+            val (fake, obd) = session(KLineNissan())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            assertFailsWith<CommandPolicy.Violation> { obd.elm.console("27 01") }
+            assertFailsWith<CommandPolicy.Violation> { obd.elm.console("04") }
+            assertFailsWith<CommandPolicy.Violation> { obd.elm.console("AT PP 0C SV 23") }
+            assertFalse(fake.commands.any { it.startsWith("27") || it == "04" || it.startsWith("ATPP") })
+        }
+    }
+}
