@@ -751,7 +751,7 @@ class ScannerController(private val context: Context, private val settings: Sett
 
     // ------------------------------------------------------------------ DBC signal decoding
 
-    data class DbcSummary(val messages: Int, val signals: Int)
+    data class DbcSummary(val source: String, val messages: Int, val signals: Int)
 
     private var dbcDb: com.pathscan.core.DbcDatabase? = null
     private val _dbc = MutableStateFlow<DbcSummary?>(null)
@@ -762,18 +762,25 @@ class ScannerController(private val context: Context, private val settings: Sett
      * engineering-unit signals (read-only; nothing is transmitted). Returns null on success, else
      * an error message. DBCs come from sources like comma.ai's opendbc or a tool like cabana.
      */
-    fun importDbc(text: String): String? {
+    fun importDbc(text: String, source: String = "imported .dbc"): String? {
         return try {
             val db = com.pathscan.core.DbcParser.parse(text)
             if (db.size == 0) return "No CAN messages (BO_ entries) found in that .dbc file"
             dbcDb = db
-            _dbc.value = DbcSummary(db.size, db.signalCount)
-            log.info("DBC loaded: ${db.size} messages, ${db.signalCount} signals")
+            _dbc.value = DbcSummary(source, db.size, db.signalCount)
+            log.info("DBC loaded ($source): ${db.size} messages, ${db.signalCount} signals")
             null
         } catch (e: Exception) {
             log.warn("DBC import failed: ${e.message}")
             e.message ?: "Could not read the .dbc file"
         }
+    }
+
+    /** Loads one of the bundled DBC presets (see [com.pathscan.core.DbcPresets]). */
+    fun importDbcPreset(id: String): String? {
+        val preset = com.pathscan.core.DbcPresets.find(id) ?: return "Unknown preset"
+        val text = com.pathscan.core.DbcPresets.text(id) ?: return "Preset '${preset.label}' is missing from the build"
+        return importDbc(text, source = preset.label)
     }
 
     /** Decodes one monitored frame's signals using the loaded DBC, or empty if none/unknown id. */
