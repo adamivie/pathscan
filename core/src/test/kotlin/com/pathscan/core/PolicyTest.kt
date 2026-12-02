@@ -25,6 +25,8 @@ class PolicyTest {
         allows(0x3E, 0x01)
         allows(0x81)
         allows(0x82)
+        allows(0x10, 0x81)
+        allows(0x10, 0xC0) // Nissan diagnostic session
     }
 
     @Test

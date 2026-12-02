@@ -16,8 +16,9 @@ built for a 2005 Nissan Pathfinder but usable on any OBD-II vehicle.
 ## Safety
 
 Every request to the vehicle goes through `CommandPolicy`, an allow-list in the protocol core:
-read services, tester-present, session start/stop, and clearing codes only after an explicit
-confirmation. Writes, routines, actuator control, security access, resets and programming are
+read services, tester-present, session start/stop (including Nissan's diagnostic session
+`10 C0`, which Nissan modules require before they answer read requests), and clearing codes
+only after an explicit confirmation. Writes, routines, actuator control, security access, resets and programming are
 refused before they reach the adapter, whichever screen produced them. The adapter is never
 sent an empty line (the ELM327 repeats the previous command on one).
 

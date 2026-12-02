@@ -62,7 +62,10 @@ object CommandPolicy {
             0x01, 0x02, 0x03, 0x07, 0x09, 0x0A -> true
             0x04 -> allowClear && payload.size == 1
             // ISO 14230 / KWP2000 and ISO 14229 / UDS read-only services
-            0x10 -> payload.size == 2 && payload[1] == 0x81 // default session only
+            // Diagnostic session: the default session (81) or Nissan's diagnostic session (C0),
+            // which Nissan modules require before answering read services. Programming and
+            // extended sessions are refused.
+            0x10 -> payload.size == 2 && (payload[1] == 0x81 || payload[1] == 0xC0)
             0x17, 0x18, 0x1A, 0x21, 0x22 -> true
             0x19 -> payload.size >= 2 && payload[1] in setOf(0x01, 0x02, 0x0A)
             0x3E -> payload.size <= 2
