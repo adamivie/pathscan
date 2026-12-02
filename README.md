@@ -61,5 +61,8 @@ means uninstalling the old build once.
 
 ## License
 
-GPL-2.0-or-later (see `LICENSE`). Generic trouble-code descriptions come from python-OBD;
-see `THIRD_PARTY_NOTICES.md`.
+GPL-2.0-or-later (see `LICENSE`). Generic trouble-code descriptions come from
+[OBDex](https://github.com/foerbsnavi/OBDex) (CC0-1.0, public domain); see `THIRD_PARTY_NOTICES.md`.
+
+The generic trouble-code data is no longer GPL (the previous source, python-OBD, was GPL-2.0), so
+the project is free to relicense if desired; it is kept GPL-2.0-or-later here until that is decided.
