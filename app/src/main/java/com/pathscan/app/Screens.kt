@@ -395,7 +395,7 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
     NeedsVehicle(connection, modifier) {
         Column(modifier) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Modules", "CAN monitor", "Battery", "Odometer", "Heavy-duty").forEachIndexed { i, label ->
+                listOf("Modules", "CAN monitor", "Battery", "Odometer", "Bus health", "Heavy-duty").forEachIndexed { i, label ->
                     FilterChip(selected = mode == i, onClick = { mode = i }, label = { Text(label) })
                 }
             }
@@ -405,6 +405,7 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
                 1 -> CanMonitorScreen(controller, Modifier.weight(1f))
                 2 -> BatteryPane(controller, Modifier.weight(1f))
                 3 -> OdometerPane(controller, imperial, Modifier.weight(1f))
+                4 -> BusHealthPane(controller, Modifier.weight(1f))
                 else -> HeavyDutyPane(controller, Modifier.weight(1f))
             }
         }

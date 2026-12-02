@@ -227,3 +227,36 @@ object NegativeResponse {
         else -> "code ${Hex.byte(code)}"
     }
 }
+
+/**
+ * The CAN controller's error state, from the adapter's ATCS command. The transmit and receive
+ * error counters (TEC/REC) rise when the controller sees bus errors; a healthy, quiet bus reads
+ * low. Past 255 transmit errors the controller drops to bus-off, which the adapter reports as OFF.
+ */
+data class CanStatus(val tec: Int?, val rec: Int?, val busOff: Boolean, val raw: String) {
+    /** A rough health read: OK (quiet), NOISY (errors accumulating) or BUS_OFF. */
+    val health: Health
+        get() = when {
+            busOff -> Health.BUS_OFF
+            (tec ?: 0) >= 96 || (rec ?: 0) >= 96 -> Health.NOISY // CAN "error passive" threshold is 128
+            (tec ?: 0) > 0 || (rec ?: 0) > 0 -> Health.MINOR
+            else -> Health.OK
+        }
+
+    enum class Health { OK, MINOR, NOISY, BUS_OFF }
+
+    companion object {
+        /** Parses an ATCS answer such as "T:00 R:00" or "T:OFF R:1A". */
+        fun parse(text: String): CanStatus {
+            val t = Regex("T:\\s*(\\w+)", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+            val r = Regex("R:\\s*(\\w+)", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
+            val busOff = text.contains("OFF", ignoreCase = true)
+            return CanStatus(
+                tec = t?.takeIf { !it.equals("OFF", true) }?.toIntOrNull(16),
+                rec = r?.takeIf { !it.equals("OFF", true) }?.toIntOrNull(16),
+                busOff = busOff,
+                raw = text.trim(),
+            )
+        }
+    }
+}

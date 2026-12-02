@@ -10,6 +10,9 @@ data class Dtc(
     /** UDS failure-type byte (third DTC byte), or null. */
     val failureType: Int? = null,
 ) {
+    /** U-codes are vehicle-network (communication) faults: lost comms or invalid data between modules. */
+    val isCommunication: Boolean get() = code.startsWith("U")
+
     val system: String
         get() = when (code[0]) {
             'P' -> "Powertrain"
