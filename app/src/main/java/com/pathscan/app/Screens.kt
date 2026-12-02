@@ -427,6 +427,7 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
         var full by rememberSaveable { mutableStateOf(false) }
         var slowInit by rememberSaveable { mutableStateOf(false) }
         var clearTarget by remember { mutableStateOf<ModuleScanner.Module?>(null) }
+        var confirmClearAll by remember { mutableStateOf(false) }
 
         Column(
             modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -472,9 +473,17 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                         Text("Loaded from memory — refreshing codes…", style = MaterialTheme.typography.bodySmall, color = Tokens.Warning)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlowButton("Refresh codes", enabled = busy == null, onClick = { controller.refreshModuleCodes() })
+                        GlowButton("Rescan known modules", enabled = busy == null, onClick = { controller.refreshModuleCodes() })
                         OutlinedButton(onClick = { controller.forgetRememberedModules() }, enabled = busy == null) { Text("Forget") }
                     }
+                    Text(
+                        "Rescan re-reads every known module's codes without the slow discovery sweep.",
+                        style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+                    )
+                    OutlinedButton(
+                        onClick = { confirmClearAll = true },
+                        enabled = busy == null && state.modules.isNotEmpty(),
+                    ) { Text("Clear all fault codes") }
                 }
             }
             state.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -570,6 +579,19 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                 confirm = "Clear",
                 onConfirm = { controller.clearModule(m) },
                 onDismiss = { clearTarget = null },
+            )
+        }
+
+        if (confirmClearAll) {
+            ConfirmDialog(
+                title = "Clear all fault codes?",
+                body = "Sends the clear request to the engine and every discovered module, then re-reads them. " +
+                    "Ignition ON, engine OFF. Codes for faults that are still present (like an active airbag circuit) " +
+                    "will come straight back — that is expected and tells you which faults are real. Share the report first " +
+                    "so you keep a record.",
+                confirm = "Clear all",
+                onConfirm = { controller.clearAllCodes() },
+                onDismiss = { confirmClearAll = false },
             )
         }
     }

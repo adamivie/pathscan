@@ -384,6 +384,51 @@ class ScannerController(private val context: Context, private val settings: Sett
         say(if (faults == 0) "No fault codes in ${out.size} module(s)" else "$faults fault code(s) across ${out.size} module(s)")
     }
 
+    /**
+     * Clears trouble codes everywhere: the generic engine codes and every discovered module, in
+     * one pass, then re-reads each so you can see what actually cleared versus what came straight
+     * back (an active fault returns immediately). Ignition on, engine off is best. Read-back and
+     * re-save included.
+     */
+    fun clearAllCodes() = runOp("Clearing all codes") { session, sc ->
+        val known = _modules.value.modules
+        var cleared = 0
+        var failed = 0
+        // Generic engine (OBD-II mode 04) first.
+        runCatching { session.clearCodes() }
+        for ((i, m) in known.withIndex()) {
+            _busy.update { Busy("Clearing ${m.label}", ModuleScanner.Progress(i, known.size, m.label, cleared)) }
+            val ok = runCatching {
+                when (m.bus) {
+                    ModuleScanner.Bus.KLINE -> sc.clearKLineModule(m.address, _modules.value.lastScanUsedSlowInit)
+                    ModuleScanner.Bus.CAN -> sc.clearCanModule(m)
+                }
+            }.getOrDefault(false)
+            if (ok) cleared++ else failed++
+        }
+        // Re-read engine and modules to confirm.
+        runCatching {
+            val monitors = session.readMonitorStatus()
+            val codes = session.readCodes()
+            _engine.value = EngineState(monitors, codes, emptyList(), LocalDateTime.now())
+        }
+        val out = ArrayList<ModuleScanner.Module>()
+        for ((i, m) in known.withIndex()) {
+            _busy.update { Busy("Re-reading ${m.label}", ModuleScanner.Progress(i, known.size, m.label, i)) }
+            out += sc.refreshDtcs(m)
+        }
+        if (out.isNotEmpty()) {
+            _modules.update { it.copy(modules = out, cached = false, scannedAt = LocalDateTime.now()) }
+            rememberCurrentModules()
+        }
+        val returned = out.sumOf { it.faults.size }
+        say(
+            "Cleared $cleared module(s)" +
+                (if (failed > 0) ", $failed did not confirm" else "") +
+                (if (returned > 0) " · $returned fault(s) returned (still active)" else " · all clear"),
+        )
+    }
+
     /** Forgets the remembered module list for the connected vehicle. */
     fun forgetRememberedModules() {
         vinNow()?.let { settings.forgetModules(it) }
