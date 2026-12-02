@@ -249,11 +249,9 @@ class SessionTest {
             assertEquals(750.0, values[0x0C])
             assertEquals(50.0, values[0x0D])
             assertEquals(83.0, values[0x05])
-            // One request for all three. The 8-byte reply needs two CAN frames, so no count hint.
-            assertTrue(fake.commands.contains("010C0D05"), fake.commands.takeLast(5).toString())
-            // Two PIDs fit one frame: the "1 response" hint is added.
-            assertEquals(2, obd.readPids(pids.take(2)).size)
+            // Batched to stay in one CAN frame: RPM+speed together (+count hint), coolant alone.
             assertTrue(fake.commands.contains("010C0D1"), fake.commands.takeLast(5).toString())
+            assertTrue(fake.commands.contains("01051"), fake.commands.takeLast(5).toString())
         }
     }
 
@@ -323,6 +321,25 @@ class SessionTest {
             // With allowWrite it is sent.
             obd.elm.request(intArrayOf(0x2E, 0xDE, 0x00, 0x01), allowWrite = true)
             assertTrue(fake.commands.any { it.startsWith("2EDE00") })
+        }
+    }
+
+    @Test
+    fun `a live read timeout skips the cycle instead of failing`(): Unit = runBlocking {
+        withTimeout(20_000) {
+            val (fake, obd) = session(CanVehicle())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            // The first single-frame batch is RPM+speed, sent as 010C0D with a 1-response hint.
+            fake.hangOn = "010C0D1"
+            val pids = listOf(0x0C, 0x0D, 0x05, 0x04, 0x11).map { Pids.get(it)!! }
+            val values = obd.readPids(pids) // must not throw despite the hung batch
+            // A non-hung batch still returns...
+            assertEquals(83.0, values[0x05])
+            // ...and the hung batch's values are recovered via single-read fallback.
+            assertEquals(750.0, values[0x0C])
+            fake.hangOn = null
+            assertEquals(50.0, obd.readPid(Pids.get(0x0D)!!)) // link still usable
         }
     }
 

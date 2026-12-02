@@ -154,11 +154,18 @@ class ObdSession(val elm: ElmLink) {
     suspend fun readPids(pids: List<Pid>, source: Int? = primaryEcu): Map<Int, Double> {
         val out = HashMap<Int, Double>()
         if (protocol?.isCan == true && !multiPidRejected && pids.size > 1) {
-            for (batch in pids.chunked(6)) {
+            // Keep every live request inside one CAN frame (reply <= 7 bytes: 0x41 + per-PID
+            // echo + data), so the fast live path never needs multi-frame flow control, which is
+            // slower and can stall. A single-frame reply also lets us send a response-count hint.
+            for (batch in singleFrameBatches(pids)) {
                 val req = intArrayOf(0x01) + batch.map { it.id }.toIntArray()
-                val singleFrame = 1 + batch.sumOf { 1 + it.bytes } <= 7
                 val ecus = batch.mapNotNull { answeringEcus(it.id) }.maxOrNull()
-                val r = query(req, expectedResponses = if (singleFrame) ecus else null)
+                val r = try {
+                    query(req, timeoutMs = 2_000, expectedResponses = ecus)
+                } catch (e: ElmTimeoutException) {
+                    elm.log.warn("live multi-PID read timed out; will retry next cycle")
+                    continue
+                }
                 val msgs = if (source != null) r.from(source) else r.messages
                 msgs.firstOrNull { it.data.firstOrNull() == 0x41 }?.let { out += parseMultiPid(it.data, batch) }
             }
@@ -167,11 +174,19 @@ class ObdSession(val elm: ElmLink) {
                 multiPidRejected = true
                 elm.log.info("multi-PID requests not answered; using single requests")
             }
-            for (pid in missing) readPid(pid, source)?.let { out[pid.id] = it }
+            for (pid in missing) readPidSafe(pid, source)?.let { out[pid.id] = it }
             return out
         }
-        for (pid in pids) readPid(pid, source)?.let { out[pid.id] = it }
+        for (pid in pids) readPidSafe(pid, source)?.let { out[pid.id] = it }
         return out
+    }
+
+    /** Like [readPid] but a per-read adapter timeout yields null instead of ending live data. */
+    private suspend fun readPidSafe(pid: Pid, source: Int?): Double? = try {
+        readPid(pid, source)
+    } catch (e: ElmTimeoutException) {
+        elm.log.warn("live read of ${pid.name} timed out; skipping this cycle")
+        null
     }
 
     /** Standardized odometer (mode 01 PID A6), in km, when the vehicle supports it. */
@@ -342,6 +357,25 @@ class ObdSession(val elm: ElmLink) {
     }
 
     companion object {
+        /** Greedy batches whose single-frame reply (0x41 + per-PID echo + data) stays within 7 bytes. */
+        fun singleFrameBatches(pids: List<Pid>): List<List<Pid>> {
+            val batches = ArrayList<List<Pid>>()
+            var current = ArrayList<Pid>()
+            var bytes = 1 // the 0x41 response service id
+            for (pid in pids) {
+                val cost = 1 + pid.bytes
+                if (current.isNotEmpty() && (bytes + cost > 7 || current.size >= 6)) {
+                    batches += current
+                    current = ArrayList()
+                    bytes = 1
+                }
+                current += pid
+                bytes += cost
+            }
+            if (current.isNotEmpty()) batches += current
+            return batches
+        }
+
         private val sparkMonitors = listOf(
             "Catalyst", "Heated catalyst", "Evaporative system", "Secondary air",
             "A/C refrigerant", "Oxygen sensor", "Oxygen sensor heater", "EGR system",

@@ -347,4 +347,16 @@ class DecodingTest {
 
         assertEquals(OdometerVerdict.NO_DATA, Odometer.compare(emptyList()).verdict)
     }
+
+    @Test
+    fun `live PID batching stays within one CAN frame`() {
+        // RPM(2) + speed(1) + coolant(1) + load(1) + throttle(1): 0x41 + echoes + data.
+        val pids = listOf(0x0C, 0x0D, 0x05, 0x04, 0x11).map { Pids.get(it)!! }
+        val batches = ObdSession.singleFrameBatches(pids)
+        // Each batch reply must be <= 7 bytes (1 for 0x41 + 1 echo + data per PID).
+        batches.forEach { b -> assertTrue(1 + b.sumOf { 1 + it.bytes } <= 7, b.map { it.id }.toString()) }
+        // All PIDs are covered exactly once.
+        assertEquals(pids.map { it.id }.toSet(), batches.flatten().map { it.id }.toSet())
+        assertTrue(batches.size >= 2, "5 PIDs cannot fit one frame")
+    }
 }
