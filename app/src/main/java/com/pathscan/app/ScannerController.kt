@@ -749,6 +749,42 @@ class ScannerController(private val context: Context, private val settings: Sett
         }
     }
 
+    // ------------------------------------------------------------------ DBC signal decoding
+
+    data class DbcSummary(val messages: Int, val signals: Int)
+
+    private var dbcDb: com.pathscan.core.DbcDatabase? = null
+    private val _dbc = MutableStateFlow<DbcSummary?>(null)
+    val dbc: StateFlow<DbcSummary?> = _dbc.asStateFlow()
+
+    /**
+     * Loads a DBC file so the passive CAN monitor can translate raw broadcast frames into named,
+     * engineering-unit signals (read-only; nothing is transmitted). Returns null on success, else
+     * an error message. DBCs come from sources like comma.ai's opendbc or a tool like cabana.
+     */
+    fun importDbc(text: String): String? {
+        return try {
+            val db = com.pathscan.core.DbcParser.parse(text)
+            if (db.size == 0) return "No CAN messages (BO_ entries) found in that .dbc file"
+            dbcDb = db
+            _dbc.value = DbcSummary(db.size, db.signalCount)
+            log.info("DBC loaded: ${db.size} messages, ${db.signalCount} signals")
+            null
+        } catch (e: Exception) {
+            log.warn("DBC import failed: ${e.message}")
+            e.message ?: "Could not read the .dbc file"
+        }
+    }
+
+    /** Decodes one monitored frame's signals using the loaded DBC, or empty if none/unknown id. */
+    fun decodeFrame(id: Int, data: IntArray): List<com.pathscan.core.DecodedSignal> =
+        dbcDb?.let { com.pathscan.core.DbcDecode.decode(it, id, data) } ?: emptyList()
+
+    fun clearDbc() {
+        dbcDb = null
+        _dbc.value = null
+    }
+
     // ------------------------------------------------------------------ battery test
 
     enum class BatteryPhase { IDLE, RESTING, CRANKING, CHARGING }

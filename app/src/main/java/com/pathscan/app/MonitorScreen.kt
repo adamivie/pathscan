@@ -12,12 +12,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,9 +50,18 @@ import com.pathscan.core.CanMonitor
 fun CanMonitorScreen(controller: ScannerController, modifier: Modifier) {
     val state by controller.monitor.collectAsStateWithLifecycle()
     val busy by controller.busy.collectAsStateWithLifecycle()
+    val dbc by controller.dbc.collectAsStateWithLifecycle()
     var bus by rememberSaveable { mutableStateOf(CanBus.HS) }
     var changedOnly by rememberSaveable { mutableStateOf(false) }
     val accent = LocalAppStyle.current.accent
+    val context = LocalContext.current
+    val dbcLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val text = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+            if (text == null) controller.toast("Could not read that file")
+            else controller.importDbc(text)?.let { controller.toast(it) } ?: controller.toast("DBC loaded")
+        }
+    }
 
     Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.width(1.dp))
@@ -92,43 +105,81 @@ fun CanMonitorScreen(controller: ScannerController, modifier: Modifier) {
                     style = MaterialTheme.typography.labelMedium, color = Tokens.TextSecondary,
                 )
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { dbcLauncher.launch("*/*") }, enabled = !state.running) {
+                    Text(if (dbc == null) "Load .dbc" else "Replace .dbc")
+                }
+                dbc?.let {
+                    Text("${it.messages} msgs · ${it.signals} signals", style = MaterialTheme.typography.labelMedium, color = Tokens.TextSecondary)
+                    OutlinedButton(onClick = { controller.clearDbc() }, enabled = !state.running) { Text("Clear") }
+                }
+            }
+            if (dbc == null) {
+                Text(
+                    "Load a DBC file (e.g. from opendbc) to translate raw frames into named signals like \"VehicleSpeed: 42 km/h\". Read-only.",
+                    style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+                )
+            }
         }
         val rows = if (changedOnly) state.entries.filter { it.changedSinceMark } else state.entries
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-            items(rows, key = { it.id }) { e -> MonitorRow(e, state.now, accent) }
+            items(rows, key = { it.id }) { e ->
+                val decoded = if (dbc != null) controller.decodeFrame(e.id, e.data) else emptyList()
+                MonitorRow(e, state.now, accent, decoded)
+            }
         }
     }
 }
 
 @Composable
-private fun MonitorRow(e: CanMonitor.Entry, now: Long, accent: Color) {
-    Row(
+private fun MonitorRow(
+    e: CanMonitor.Entry,
+    now: Long,
+    accent: Color,
+    decoded: List<com.pathscan.core.DecodedSignal> = emptyList(),
+) {
+    Column(
         Modifier.fillMaxWidth().background(Tokens.Panel.copy(alpha = 0.6f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            ScannerController.hex(e.id), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-            fontSize = 13.sp, color = Tokens.TextPrimary, modifier = Modifier.width(if (e.id > 0x7FF) 84.dp else 44.dp),
-        )
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            e.data.forEachIndexed { i, b ->
-                val changed = e.changedAt.getOrElse(i) { 0L }
-                val age = if (changed == 0L) Long.MAX_VALUE else now - changed
-                // Fresh change: bright accent; changed since Mark: dim accent; unchanged: plain.
-                val bg = when {
-                    age < 600 -> accent
-                    age < 3000 -> accent.copy(alpha = 0.45f)
-                    changed != 0L -> accent.copy(alpha = 0.18f)
-                    else -> Color.Transparent
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                ScannerController.hex(e.id), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                fontSize = 13.sp, color = Tokens.TextPrimary, modifier = Modifier.width(if (e.id > 0x7FF) 84.dp else 44.dp),
+            )
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                e.data.forEachIndexed { i, b ->
+                    val changed = e.changedAt.getOrElse(i) { 0L }
+                    val age = if (changed == 0L) Long.MAX_VALUE else now - changed
+                    // Fresh change: bright accent; changed since Mark: dim accent; unchanged: plain.
+                    val bg = when {
+                        age < 600 -> accent
+                        age < 3000 -> accent.copy(alpha = 0.45f)
+                        changed != 0L -> accent.copy(alpha = 0.18f)
+                        else -> Color.Transparent
+                    }
+                    val fg = if (age < 600) Color(0xFF041016) else Tokens.TextPrimary
+                    Text(
+                        "%02X".format(b), fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = fg,
+                        modifier = Modifier.background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 3.dp),
+                    )
                 }
-                val fg = if (age < 600) Color(0xFF041016) else Tokens.TextPrimary
-                Text(
-                    "%02X".format(b), fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = fg,
-                    modifier = Modifier.background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 3.dp),
-                )
+            }
+            Text("%.0f/s".format(e.ratePerSecond(now)), fontSize = 11.sp, color = Tokens.TextMuted)
+        }
+        if (decoded.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                decoded.forEach { s ->
+                    Row(
+                        Modifier.background(accent.copy(alpha = 0.12f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(s.name, fontSize = 11.sp, color = Tokens.TextSecondary)
+                        Text(s.formatValue(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = accent)
+                    }
+                }
             }
         }
-        Text("%.0f/s".format(e.ratePerSecond(now)), fontSize = 11.sp, color = Tokens.TextMuted)
     }
 }
 
