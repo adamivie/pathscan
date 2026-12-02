@@ -524,14 +524,7 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                     }
                     configState.decoded[m.label]?.forEach { blk ->
                         HorizontalDivider()
-                        Text("${blk.block.name}  (DID ${blk.block.didHex})", style = MaterialTheme.typography.labelLarge, color = Tokens.TextSecondary)
-                        if (blk.fields.isEmpty()) Text("No decodable fields in this block", style = MaterialTheme.typography.bodySmall)
-                        blk.fields.forEach { fld ->
-                            Row {
-                                Text(fld.field.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                Text(fld.label, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = Tokens.TextPrimary)
-                            }
-                        }
+                        ConfigBlockEditor(controller, m, blk)
                     }
                     if (m.exchanges.isNotEmpty()) {
                         var open by remember(m.label) { mutableStateOf(false) }
@@ -617,6 +610,89 @@ fun LogScreen(controller: ScannerController, connection: Conn, modifier: Modifie
                 }),
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
+        }
+    }
+}
+
+/**
+ * Shows one decoded configuration block. In active mode, fields that have labelled options can be
+ * changed (tap to cycle) and written back through the guided read-modify-write-verify flow, after
+ * a confirmation that shows the exact old -> new change. Read-only otherwise.
+ */
+@Composable
+private fun ConfigBlockEditor(controller: ScannerController, module: com.pathscan.core.ModuleScanner.Module, blk: com.pathscan.core.DecodedBlock) {
+    val active = controller.activeMode
+    var edits by remember(blk.block.did, module.label) { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var confirm by remember { mutableStateOf(false) }
+    val busy by controller.busy.collectAsStateWithLifecycle()
+
+    Text("${blk.block.name}  (DID ${blk.block.didHex})", style = MaterialTheme.typography.labelLarge, color = Tokens.TextSecondary)
+    if (blk.fields.isEmpty()) Text("No decodable fields in this block", style = MaterialTheme.typography.bodySmall)
+    blk.fields.forEach { fld ->
+        val options = fld.field.values
+        val pending = edits[fld.field.name]
+        val shownValue = pending ?: fld.value
+        val shownLabel = options[shownValue] ?: shownValue.toString()
+        val editable = active && options.size > 1
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(fld.field.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            if (editable) {
+                OutlinedButton(onClick = {
+                    val keys = options.keys.sorted()
+                    val next = keys[(keys.indexOf(shownValue).coerceAtLeast(0) + 1) % keys.size]
+                    edits = if (next == fld.value) edits - fld.field.name else edits + (fld.field.name to next)
+                }) {
+                    Text(shownLabel, color = if (pending != null) Tokens.Warning else Tokens.TextPrimary)
+                }
+            } else {
+                Text(shownLabel, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = Tokens.TextPrimary)
+            }
+        }
+    }
+    if (active && edits.isNotEmpty()) {
+        com.pathscan.app.dash.GlowButton("Write changes", enabled = busy == null, onClick = { confirm = true })
+    } else if (!active && blk.fields.any { it.field.values.size > 1 }) {
+        Text("Turn on Active mode in Settings to change these.", style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
+    }
+
+    if (confirm) {
+        val lines = edits.entries.joinToString("\n") { (name, v) ->
+            val fld = blk.fields.first { it.field.name == name }
+            val oldLabel = fld.field.values[fld.value] ?: fld.value.toString()
+            val newLabel = fld.field.values[v] ?: v.toString()
+            "• $name: $oldLabel -> $newLabel"
+        }
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Write to ${module.label}?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This writes to ${blk.block.name} (DID ${blk.block.didHex}):")
+                    Text(lines, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                    Text("The original bytes are saved to a backup file first. Only the bits for these settings change; the module is read back to confirm.", style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+                    Text("Make sure the ignition is on and the battery is healthy. Do not interrupt the write.", style = MaterialTheme.typography.bodySmall, color = Tokens.Warning)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    controller.writeConfigField(module, blk.block, edits)
+                    edits = emptyMap()
+                }) { Text("Write") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+
+    val writeState by controller.write.collectAsStateWithLifecycle()
+    writeState.last?.let { outcome ->
+        if (writeState.backupPath != null) {
+            val context = LocalContext.current
+            TextButton(onClick = {
+                runCatching { java.io.File(writeState.backupPath!!).readText() }.getOrNull()?.let {
+                    shareText(context, "pathscan-backup", it)
+                }
+            }) { Text("Share last backup") }
         }
     }
 }

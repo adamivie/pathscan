@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.pathscan.app.AsBuiltDefParserTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-02T05:30:36.437Z" hostname="vm" time="4.824">
+<testsuite name="com.pathscan.app.AsBuiltDefParserTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-02T11:03:05.152Z" hostname="vm" time="26.407">
   <properties/>
-  <testcase name="parsesMasksAndValueMaps" classname="com.pathscan.app.AsBuiltDefParserTest" time="4.754"/>
-  <testcase name="rejectsBadJson" classname="com.pathscan.app.AsBuiltDefParserTest" time="0.037"/>
-  <testcase name="parsesTemplateAndDecodes" classname="com.pathscan.app.AsBuiltDefParserTest" time="0.033"/>
+  <testcase name="parsesMasksAndValueMaps" classname="com.pathscan.app.AsBuiltDefParserTest" time="26.344"/>
+  <testcase name="rejectsBadJson" classname="com.pathscan.app.AsBuiltDefParserTest" time="0.034"/>
+  <testcase name="parsesTemplateAndDecodes" classname="com.pathscan.app.AsBuiltDefParserTest" time="0.028"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

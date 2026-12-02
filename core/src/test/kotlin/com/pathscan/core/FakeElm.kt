@@ -360,6 +360,9 @@ class CanVehicle(private val vin: String = "1N6AD0EV9AC123456") : FakeElm.Vehicl
     override val protocol = '6'
     override val canModules: Map<Int, Int> = mapOf(0x7E0 to 0x7E8, 0x743 to 0x763)
 
+    /** A writable as-built-style config block on module 743. */
+    val configBlock = intArrayOf(0x00, 0x00, 0x00, 0x05, 0x00, 0x12, 0x34)
+
     override fun functional(request: IntArray): List<Pair<Int, IntArray>> {
         val r = request.toList()
         return when (r) {
@@ -392,6 +395,11 @@ class CanVehicle(private val vin: String = "1N6AD0EV9AC123456") : FakeElm.Vehicl
             r == listOf(0x22, 0xF1, 0x88) -> listOf(intArrayOf(0x62, 0xF1, 0x88) + "DG9T-14D003-AB".map { it.code }.toIntArray())
             r == listOf(0x22, 0xF1, 0x99) -> listOf(intArrayOf(0x62, 0xF1, 0x99, 0x20, 0x13, 0x04, 0x20))
             r == listOf(0x22, 0xF1, 0x97) -> listOf(intArrayOf(0x62, 0xF1, 0x97) + "RCM".map { it.code }.toIntArray())
+            r == listOf(0x22, 0xDE, 0x00) -> listOf(intArrayOf(0x62, 0xDE, 0x00) + configBlock)
+            r.size > 3 && r[0] == 0x2E && r[1] == 0xDE && r[2] == 0x00 -> {
+                for (i in 3 until r.size) configBlock[i - 3] = r[i]
+                listOf(intArrayOf(0x6E, 0xDE, 0x00))
+            }
             r[0] == 0x22 -> listOf(intArrayOf(0x7F, 0x22, 0x31)) // other DIDs: out of range
             r == listOf(0x14, 0xFF, 0xFF, 0xFF) -> listOf(intArrayOf(0x54))
             else -> listOf(intArrayOf(0x7F, request[0], 0x11))

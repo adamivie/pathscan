@@ -131,9 +131,10 @@ class ObdSession(val elm: ElmLink) {
         timeoutMs: Long = 5_000,
         allowClear: Boolean = false,
         expectedResponses: Int? = null,
+        allowWrite: Boolean = false,
     ): ObdResponse {
         val p = protocol ?: throw VehicleNotConnectedException("Not connected to the vehicle")
-        val reply = elm.request(payload, timeoutMs, allowClear, expectedResponses)
+        val reply = elm.request(payload, timeoutMs, allowClear, expectedResponses, allowWrite)
         return toResponse(reply, p)
     }
 

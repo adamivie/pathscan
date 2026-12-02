@@ -66,10 +66,17 @@ object CommandPolicy {
      * [allowClear] is true, which only the explicit "clear codes" actions pass after the user
      * confirms.
      */
-    fun checkRequest(payload: IntArray, allowClear: Boolean) {
+    /**
+     * Gates every request to the vehicle. Reads, tester-present and session control are always
+     * allowed. Clearing codes needs [allowClear]. Active bidirectional services (write data,
+     * I/O control, routine control, security access, extended session) need [allowWrite], which
+     * only the opt-in active mode passes after an explicit confirmation.
+     */
+    fun checkRequest(payload: IntArray, allowClear: Boolean, allowWrite: Boolean = false) {
         if (payload.isEmpty()) throw Violation("Empty request")
-        if (payload.size > 32) throw Violation("Request longer than any read service needs")
+        if (payload.size > (if (allowWrite) 260 else 32)) throw Violation("Request too long")
         val sid = payload[0]
+        if (allowWrite && sid in WRITE_SERVICES) return
         val ok = when (sid) {
             // SAE J1979 generic OBD-II
             0x01, 0x02, 0x03, 0x07, 0x09, 0x0A -> true
@@ -94,6 +101,23 @@ object CommandPolicy {
             throw Violation("Request ${Hex.bytes(payload)} refused: $reason")
         }
     }
+
+    /**
+     * Bidirectional services permitted only in active mode. Note what is deliberately NOT a
+     * special case here: there is no "key programming" service. PathScan does not author or ship
+     * immobilizer/key-learning routines; a general tool driven by the user's own verified
+     * sequences is a scan tool, not a packaged theft feature.
+     */
+    private val WRITE_SERVICES = setOf(
+        0x10, // DiagnosticSessionControl (any session)
+        0x27, // SecurityAccess (seed/key; the algorithm is supplied by the user, never shipped)
+        0x2E, // WriteDataByIdentifier
+        0x2F, // InputOutputControlByIdentifier (actuation / output self-tests)
+        0x31, // RoutineControl (service routines)
+        0x3B, // KWP2000 WriteDataByLocalIdentifier
+        0x3E, // TesterPresent
+        0x85, // ControlDTCSetting
+    )
 
     private fun normalize(command: String): String = command.filterNot { it.isWhitespace() }.uppercase()
 }

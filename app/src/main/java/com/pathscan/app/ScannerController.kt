@@ -429,7 +429,7 @@ class ScannerController(private val context: Context, private val settings: Sett
         if (job?.isActive == true) return say("Wait for the current operation to finish")
         job = scope.launch {
             try {
-                l.console(input, allowClear)
+                l.console(input, allowClear, allowWrite = activeMode)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -783,6 +783,56 @@ class ScannerController(private val context: Context, private val settings: Sett
      * Reads and decodes the as-built blocks named in the loaded definition from each scanned
      * module. Read-only (UDS 0x22); no unlock, no writes.
      */
+    data class WriteState(val writing: Boolean = false, val last: com.pathscan.core.ModuleScanner.WriteOutcome? = null, val backupPath: String? = null)
+
+    private val _write = MutableStateFlow(WriteState())
+    val write: StateFlow<WriteState> = _write.asStateFlow()
+
+    val activeMode: Boolean get() = settings.behavior.value.activeMode
+
+    /**
+     * Writes one configuration block's edited fields to a module, with the full safety net:
+     * read current, back up the original to a file, write only the masked bits, read back and
+     * verify. Requires active mode (opt-in). The caller must have confirmed the old->new change.
+     */
+    fun writeConfigField(module: com.pathscan.core.ModuleScanner.Module, block: com.pathscan.core.BlockDef, edits: Map<String, Long>) =
+        runOp("Writing configuration") { _, sc ->
+            if (!activeMode) { say("Turn on Active mode in Settings first"); return@runOp }
+            _write.update { it.copy(writing = true) }
+            val outcome = sc.writeField(module, block, edits)
+            val backupPath = outcome.before?.let { saveConfigBackup(module, block, it) }
+            _write.update { WriteState(writing = false, last = outcome, backupPath = backupPath) }
+            log.info("config write ${module.label} ${block.didHex}: ${outcome.message}")
+            outcome.before?.let { log.info("  before: ${com.pathscan.core.Hex.bytes(it)}") }
+            outcome.after?.let { log.info("  after:  ${com.pathscan.core.Hex.bytes(it)}") }
+            say(outcome.message)
+            if (outcome.ok) readConfiguration()
+        }
+
+    /** Saves the original block bytes to a timestamped file so the change can be reverted. */
+    private fun saveConfigBackup(module: com.pathscan.core.ModuleScanner.Module, block: com.pathscan.core.BlockDef, before: IntArray): String? {
+        return try {
+            val dir = java.io.File(context.cacheDir, "exports").apply { mkdirs() }
+            val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+            val file = java.io.File(dir, "pathscan-backup-${block.didHex}-$stamp.txt")
+            file.writeText(
+                buildString {
+                    appendLine("PathScan configuration backup")
+                    appendLine("Module: ${module.label}")
+                    appendLine("Block DID: ${block.didHex}")
+                    appendLine("Time: $stamp")
+                    appendLine("Original bytes: ${com.pathscan.core.Hex.bytes(before)}")
+                    appendLine()
+                    appendLine("To restore: write this exact byte string back to DID ${block.didHex} on this module.")
+                },
+            )
+            file.absolutePath
+        } catch (e: Exception) {
+            log.warn("could not save config backup: ${e.message}")
+            null
+        }
+    }
+
     fun readConfiguration() = runOp("Reading configuration") { _, sc ->
         val def = definition ?: run { say("Import a definition first"); return@runOp }
         val modules = _modules.value.modules

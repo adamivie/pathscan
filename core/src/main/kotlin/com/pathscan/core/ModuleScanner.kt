@@ -224,8 +224,9 @@ class ModuleScanner(private val obd: ObdSession) {
         payload: IntArray,
         transcript: Transcript?,
         allowClear: Boolean = false,
+        allowWrite: Boolean = false,
     ): List<IntArray> {
-        val r = moduleRequest(payload, ObdProtocol.Bus.KLINE_14230, address, allowClear)
+        val r = moduleRequest(payload, ObdProtocol.Bus.KLINE_14230, address, allowClear, allowWrite)
         transcript?.add(payload, r.data, r.error)
         return r.data
     }
@@ -351,8 +352,9 @@ class ModuleScanner(private val obd: ObdSession) {
         payload: IntArray,
         transcript: Transcript?,
         allowClear: Boolean = false,
+        allowWrite: Boolean = false,
     ): List<IntArray> {
-        val r = moduleRequest(payload, ObdProtocol.Bus.CAN_11, resp, allowClear)
+        val r = moduleRequest(payload, ObdProtocol.Bus.CAN_11, resp, allowClear, allowWrite)
         transcript?.add(payload, r.data, r.error)
         return r.data
     }
@@ -375,6 +377,80 @@ class ModuleScanner(private val obd: ObdSession) {
             return ok
         } finally {
             withContext(NonCancellable) { restoreAndNote(notes) }
+        }
+    }
+
+    /** Outcome of a guided configuration write: what was in the module before and after. */
+    data class WriteOutcome(
+        val ok: Boolean,
+        val before: IntArray?,
+        val requested: IntArray?,
+        val after: IntArray?,
+        val message: String,
+    )
+
+    /**
+     * Read-modify-write-verify on one block of a module, all inside a single diagnostic session:
+     * read the current block (0x22), apply the field edits, write it back (0x2E), then read it
+     * back and confirm. [before] is always the untouched original so the caller can back it up.
+     * Active mode gates this at the policy layer; a security-denied module stops the write.
+     */
+    suspend fun writeField(module: Module, block: BlockDef, edits: Map<String, Long>): WriteOutcome {
+        val hi = block.did shr 8
+        val lo = block.did and 0xFF
+        var before: IntArray? = null
+        var requested: IntArray? = null
+        try {
+            val send: suspend (IntArray, Boolean) -> List<IntArray> = openWritableModule(module)
+                ?: return WriteOutcome(false, null, null, null, "Could not open the module")
+            before = send(intArrayOf(0x22, hi, lo), false)
+                .firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo }?.drop(3)?.toIntArray()
+                ?: return WriteOutcome(false, null, null, null, "Block ${block.didHex} could not be read")
+            var newBytes = before!!
+            for ((fieldName, value) in edits) {
+                val field = block.fields.firstOrNull { it.name == fieldName }
+                    ?: return WriteOutcome(false, before, null, null, "Unknown field: $fieldName")
+                newBytes = try {
+                    AsBuilt.applyField(newBytes, field, value)
+                } catch (e: IllegalArgumentException) {
+                    return WriteOutcome(false, before, null, null, "Cannot set ${field.name}: ${e.message}")
+                }
+            }
+            requested = newBytes
+            if (newBytes.contentEquals(before)) return WriteOutcome(true, before, newBytes, before, "No change (value already set)")
+            val writeResp = send(intArrayOf(0x2E, hi, lo) + newBytes, true)
+            val neg = writeResp.firstOrNull { NegativeResponse.isNegative(it, 0x2E) }
+            if (neg != null) {
+                val why = NegativeResponse.describe(neg[2])
+                return WriteOutcome(false, before, newBytes, null, "Module refused the write: $why")
+            }
+            if (writeResp.none { it.size >= 3 && it[0] == 0x6E && it[1] == hi && it[2] == lo }) {
+                return WriteOutcome(false, before, newBytes, null, "No write confirmation from the module")
+            }
+            val after = send(intArrayOf(0x22, hi, lo), false)
+                .firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo }?.drop(3)?.toIntArray()
+            val ok = after != null && after.contentEquals(newBytes)
+            return WriteOutcome(ok, before, newBytes, after, if (ok) "Write verified" else "Write not confirmed on read-back")
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+    }
+
+    /** Opens a module for read+write and returns a send lambda (payload, allowWrite) -> responses. */
+    private suspend fun openWritableModule(module: Module): (suspend (IntArray, Boolean) -> List<IntArray>)? {
+        when (module.bus) {
+            Bus.CAN -> {
+                val resp = module.responseId ?: return null
+                selectBus(module.canBus)
+                elm.at("CAF1")
+                elm.at("H1")
+                selectCanModule(module.address, resp)
+                return { p, w -> canRequest(resp, p, null, allowWrite = w) }
+            }
+            Bus.KLINE -> {
+                if (openKLine(module.address, trySlowInit = false) !is InitResult.Opened) return null
+                return { p, w -> klineRequest(module.address, p, null, allowWrite = w) }
+            }
         }
     }
 
@@ -420,9 +496,9 @@ class ModuleScanner(private val obd: ObdSession) {
 
     // ------------------------------------------------------------------------- shared
 
-    private suspend fun moduleRequest(payload: IntArray, bus: ObdProtocol.Bus, source: Int, allowClear: Boolean): ModuleReply {
+    private suspend fun moduleRequest(payload: IntArray, bus: ObdProtocol.Bus, source: Int, allowClear: Boolean, allowWrite: Boolean = false): ModuleReply {
         val reply = try {
-            elm.request(payload, timeoutMs = 5_000, allowClear = allowClear)
+            elm.request(payload, timeoutMs = 5_000, allowClear = allowClear, allowWrite = allowWrite)
         } catch (e: ElmTimeoutException) {
             log.warn("${Hex.bytes(payload)}: adapter timeout")
             return ModuleReply(emptyList(), ElmError.STOPPED)
