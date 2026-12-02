@@ -26,6 +26,6 @@
       applicationId="com.pathscan.app"
       generatedSourceFolders="build/generated/ap_generated_sources/release/out:build/generated/source/buildConfig/release"
       generatedResourceFolders="build/generated/res/resValues/release"
-      desugaredMethodsFiles="/root/.gradle/caches/8.14.3/transforms/a61c8c2e99e275a09d07ed491ac29d5b/transformed/D8BackportedDesugaredMethods.txt">
+      desugaredMethodsFiles="/root/.gradle/caches/8.14.3/transforms/92cee43ea621ab58e21befa0cbe853ba/transformed/D8BackportedDesugaredMethods.txt">
   </artifact>
 </variant>

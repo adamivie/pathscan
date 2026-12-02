@@ -17,8 +17,10 @@ android {
         applicationId = "com.pathscan.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0-local"}"
+        // Minutes since the Unix epoch: always increases, whether built locally or in CI, so any
+        // newer build installs over an older one.
+        versionCode = (System.currentTimeMillis() / 60_000L).toInt()
+        versionName = "0.2.${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
     }
 
     signingConfigs {
