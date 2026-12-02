@@ -344,6 +344,25 @@ class SessionTest {
     }
 
     @Test
+    fun `bus health reports error counters and counts flagged frames`(): Unit = runBlocking {
+        withTimeout(20_000) {
+            val vehicle = CanVehicle()
+            val (fake, obd) = session(vehicle)
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            fake.canStatusLine = "T:12 R:70"
+            fake.monitorFrames = listOf("201 00 11", "3B3 41 00 7F", "7E8 10 14 <RX ERROR", "320 00 18")
+            val health = ModuleScanner(obd).busHealth(CanBus.HS, sampleSeconds = 1)
+            assertEquals(0x12, health.status!!.tec)
+            assertEquals(0x70, health.status!!.rec)
+            assertEquals(CanStatus.Health.NOISY, health.status!!.health) // REC 0x70=112 >= 96
+            assertEquals(1, health.errorFrames) // the <RX ERROR line
+            assertTrue(health.totalFrames >= 4)
+            assertNull(health.note)
+        }
+    }
+
+    @Test
     fun `policy violations never reach the adapter`(): Unit = runBlocking {
         withTimeout(10_000) {
             val (fake, obd) = session(KLineNissan())

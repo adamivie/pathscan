@@ -359,4 +359,23 @@ class DecodingTest {
         assertEquals(pids.map { it.id }.toSet(), batches.flatten().map { it.id }.toSet())
         assertTrue(batches.size >= 2, "5 PIDs cannot fit one frame")
     }
+
+    @Test
+    fun `ATCS CAN status parsing and health`() {
+        val ok = CanStatus.parse("T:00 R:00")
+        assertEquals(0, ok.tec); assertEquals(0, ok.rec)
+        assertEquals(CanStatus.Health.OK, ok.health)
+        assertEquals(CanStatus.Health.MINOR, CanStatus.parse("T:03 R:00").health)
+        assertEquals(CanStatus.Health.NOISY, CanStatus.parse("T:7F R:10").health)
+        val off = CanStatus.parse("T:OFF R:1A")
+        assertTrue(off.busOff)
+        assertEquals(CanStatus.Health.BUS_OFF, off.health)
+        assertEquals(0x1A, off.rec)
+    }
+
+    @Test
+    fun `U-codes are flagged as communication faults`() {
+        assertTrue(Dtc.decode(0xC1, 0x00).isCommunication)   // U0100
+        assertFalse(Dtc.decode(0x03, 0x35).isCommunication)  // P0335
+    }
 }

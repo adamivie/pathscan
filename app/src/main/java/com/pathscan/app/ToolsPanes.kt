@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -247,6 +249,74 @@ fun OdometerPane(controller: ScannerController, imperial: Boolean, modifier: Mod
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------ bus health
+
+@androidx.compose.runtime.Composable
+fun BusHealthPane(controller: ScannerController, modifier: Modifier) {
+    val state by controller.busDebug.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("CAN bus health", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Listens to each CAN bus and reads the adapter's error counters to spot corruption: a healthy bus " +
+                    "shows no flagged frames and zero errors, while flagged frames or rising receive errors point to " +
+                    "wiring, a loose connector, bad termination, or a failing module. Also lists the network (U-) codes " +
+                    "from your last scan so you can see which module can't hear which. Read-only. Scan modules first.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            GlowButton("Check bus health (~15 s)", enabled = busy == null || busy?.label == "Live data", onClick = { controller.checkBusHealth() })
+        }
+        state.buses.forEach { h ->
+            val level = when (h.status?.health) {
+                com.pathscan.core.CanStatus.Health.OK, null -> if (h.errorFrames > 0) Level.WARNING else Level.NORMAL
+                com.pathscan.core.CanStatus.Health.MINOR -> Level.WARNING
+                com.pathscan.core.CanStatus.Health.NOISY, com.pathscan.core.CanStatus.Health.BUS_OFF -> Level.CRITICAL
+            }
+            val highlight = when (level) { Level.NORMAL -> null; Level.WARNING -> Tokens.Warning; else -> Tokens.Critical }
+            GlassCard(Modifier.fillMaxWidth(), highlight = highlight) {
+                Text(h.bus.label, style = MaterialTheme.typography.titleSmall)
+                val note = h.note
+                if (note != null) {
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+                } else {
+                    val word = when (h.status?.health) {
+                        com.pathscan.core.CanStatus.Health.BUS_OFF -> "BUS OFF"
+                        com.pathscan.core.CanStatus.Health.NOISY -> "NOISY"
+                        com.pathscan.core.CanStatus.Health.MINOR -> "MINOR ERRORS"
+                        else -> if (h.errorFrames > 0) "FRAMES FLAGGED" else "HEALTHY"
+                    }
+                    StatusPill(Status(level, word))
+                    Text("Frames seen: ${h.totalFrames} in ${h.sampleSeconds}s", style = MaterialTheme.typography.bodySmall)
+                    Text("Corrupt frames flagged: ${h.errorFrames}", style = MaterialTheme.typography.bodySmall, color = if (h.errorFrames > 0) Tokens.Critical else Tokens.TextSecondary)
+                    h.status?.let { Text("Adapter error counters — Tx: ${it.tec ?: "?"}  Rx: ${it.rec ?: "?"}${if (it.busOff) "  (BUS OFF)" else ""}", style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
+        if (state.networkFaults.isNotEmpty()) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text("Network faults from last scan", style = MaterialTheme.typography.titleSmall)
+                Text("Which module reports a problem talking to another. A pattern (many modules blaming one) points at that module or its bus segment.", style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+                state.networkFaults.forEach { f ->
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Row {
+                            Text(f.code, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, modifier = Modifier.width(96.dp))
+                            Text(f.description, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            if (f.active) StatusPill(Status(Level.WARNING, "ACTIVE"))
+                        }
+                        Text(f.moduleLabel, style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
+                    }
+                }
+                Text(
+                    "Next steps: check power, ground and the connector at the module named in each code; for intermittent " +
+                        "faults suspect a past low-voltage event; with the battery disconnected, CAN H-to-L should measure about 60 ohms (two 120-ohm terminators).",
+                    style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                )
             }
         }
     }

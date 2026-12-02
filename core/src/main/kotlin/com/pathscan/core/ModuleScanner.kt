@@ -5,6 +5,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Finds and reads diagnostic modules beyond the generic OBD-II engine interface.
@@ -492,6 +493,64 @@ class ModuleScanner(private val obd: ObdSession) {
         val lo = did and 0xFF
         val resp = send(intArrayOf(0x22, hi, lo)).firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo }
         return resp?.drop(3)?.toIntArray()
+    }
+
+    /** A read-only health snapshot of one CAN bus. */
+    data class BusHealth(
+        val bus: CanBus,
+        /** Adapter CAN controller counters (ATCS), or null if not reported. */
+        val status: CanStatus?,
+        /** Frames the adapter flagged as corrupt during the passive sample. */
+        val errorFrames: Int,
+        val totalFrames: Int,
+        val sampleSeconds: Int,
+        /** Set when the bus could not be reached (e.g. no MS-CAN on this adapter). */
+        val note: String?,
+    ) {
+        val errorRate: Double get() = if (totalFrames > 0) errorFrames.toDouble() / totalFrames else 0.0
+    }
+
+    /**
+     * Passively samples a CAN bus for corruption: listens for [sampleSeconds] counting frames the
+     * adapter flags as corrupt, then reads the controller's error counters (ATCS). Receive-only
+     * (no ACKs, nothing transmitted). A quiet healthy bus shows no error frames and zero counters;
+     * rising receive errors or flagged frames point to wiring/termination or a failing module.
+     */
+    suspend fun busHealth(bus: CanBus, sampleSeconds: Int = 6): BusHealth {
+        try {
+            elm.at("PC")
+            when (bus) {
+                CanBus.HS -> elm.at("SP6")
+                CanBus.MS, CanBus.SW -> {
+                    if (elm.st("P${bus.rawPreset}").error == ElmError.UNKNOWN_COMMAND) {
+                        return BusHealth(bus, null, 0, 0, 0, "This adapter cannot reach ${bus.label}.")
+                    }
+                }
+            }
+            elm.at("H1")
+            elm.at("S1")
+            elm.at("CAF0")
+            elm.st("CMM0")
+            elm.st("FAC")
+            elm.st("FPA 0000,0000")
+            var total = 0
+            var errors = 0
+            withTimeoutOrNull(sampleSeconds * 1000L) {
+                elm.monitor("M") { line ->
+                    total++
+                    if (line.contains("ERROR", ignoreCase = true) || line.contains('<')) errors++
+                }
+            }
+            val cs = elm.at("CS")
+            val status = if (cs.ok && cs.lines.isNotEmpty()) CanStatus.parse(cs.lines.joinToString(" ")) else null
+            if (total == 0 && status == null) {
+                return BusHealth(bus, null, 0, 0, sampleSeconds, "No traffic and no status on ${bus.label}. Is this bus present on the connector?")
+            }
+            log.info("bus health ${bus.label}: $total frames, $errors flagged corrupt; ATCS ${status?.raw ?: "n/a"}")
+            return BusHealth(bus, status, errors, total, sampleSeconds, null)
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
     }
 
     // ------------------------------------------------------------------------- shared

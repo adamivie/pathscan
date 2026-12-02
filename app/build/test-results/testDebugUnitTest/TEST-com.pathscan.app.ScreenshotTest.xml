@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.pathscan.app.ScreenshotTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-02T16:11:23.033Z" hostname="vm" time="8.271">
+<testsuite name="com.pathscan.app.ScreenshotTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-02T16:18:22.235Z" hostname="vm" time="6.959">
   <properties/>
-  <testcase name="fuelHud" classname="com.pathscan.app.ScreenshotTest" time="3.776"/>
-  <testcase name="battery" classname="com.pathscan.app.ScreenshotTest" time="0.799"/>
-  <testcase name="style" classname="com.pathscan.app.ScreenshotTest" time="0.99"/>
-  <testcase name="temps" classname="com.pathscan.app.ScreenshotTest" time="0.296"/>
-  <testcase name="clusterGlassMagenta" classname="com.pathscan.app.ScreenshotTest" time="0.55"/>
-  <testcase name="cockpit" classname="com.pathscan.app.ScreenshotTest" time="0.475"/>
-  <testcase name="monitor" classname="com.pathscan.app.ScreenshotTest" time="0.35"/>
-  <testcase name="cockpitViolet" classname="com.pathscan.app.ScreenshotTest" time="0.472"/>
-  <testcase name="clusterCarbon" classname="com.pathscan.app.ScreenshotTest" time="0.563"/>
+  <testcase name="fuelHud" classname="com.pathscan.app.ScreenshotTest" time="2.636"/>
+  <testcase name="battery" classname="com.pathscan.app.ScreenshotTest" time="0.539"/>
+  <testcase name="style" classname="com.pathscan.app.ScreenshotTest" time="0.875"/>
+  <testcase name="temps" classname="com.pathscan.app.ScreenshotTest" time="0.274"/>
+  <testcase name="clusterGlassMagenta" classname="com.pathscan.app.ScreenshotTest" time="0.737"/>
+  <testcase name="cockpit" classname="com.pathscan.app.ScreenshotTest" time="0.433"/>
+  <testcase name="monitor" classname="com.pathscan.app.ScreenshotTest" time="0.359"/>
+  <testcase name="cockpitViolet" classname="com.pathscan.app.ScreenshotTest" time="0.474"/>
+  <testcase name="clusterCarbon" classname="com.pathscan.app.ScreenshotTest" time="0.63"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

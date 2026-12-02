@@ -43,6 +43,9 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
     /** When a command equals this, the adapter goes silent until interrupted (simulates a hang). */
     @Volatile var hangOn: String? = null
 
+    /** The line ATCS returns (CAN error counters). */
+    @Volatile var canStatusLine: String = "T:00 R:00"
+
     private val out = LinkedBlockingQueue<ByteArray>()
     private val lineBuffer = StringBuilder()
     @Volatile private var busy = false
@@ -167,6 +170,7 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
             cmd == "E0" -> { echo = false; return listOf("OK") }
             cmd == "E1" -> { echo = true; return listOf("OK") }
             cmd == "RV" -> return listOf("12.6V")
+            cmd == "CS" -> return listOf(canStatusLine)
             cmd == "I" -> return listOf("ELM327 v1.4b")
             cmd == "DPN" -> return listOf(if (protocol == '0') "A${detected ?: '0'}" else "$protocol")
             cmd.startsWith("SP") -> {

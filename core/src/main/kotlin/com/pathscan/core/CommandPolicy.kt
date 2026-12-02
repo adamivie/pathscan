@@ -20,7 +20,7 @@ object CommandPolicy {
      * MA/MR/MT (monitor modes flood the link and need special exit handling).
      */
     private val atAllowed = listOf(
-        Regex("Z"), Regex("WS"), Regex("D"), Regex("I"), Regex("@1"), Regex("RV"),
+        Regex("Z"), Regex("WS"), Regex("D"), Regex("I"), Regex("@1"), Regex("RV"), Regex("CS"),
         Regex("E[01]"), Regex("L[01]"), Regex("S[01]"), Regex("H[01]"),
         Regex("AT[0-2]"), Regex("ST[0-9A-F]{2}"),
         Regex("SPA?[0-9A-C]"), Regex("TPA?[0-9A-C]"), Regex("DPN?"), Regex("PC"),

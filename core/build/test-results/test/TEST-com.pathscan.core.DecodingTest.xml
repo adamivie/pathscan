@@ -1,36 +1,38 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.pathscan.core.DecodingTest" tests="30" skipped="0" failures="0" errors="0" timestamp="2026-12-02T16:09:40.176Z" hostname="vm" time="0.063">
+<testsuite name="com.pathscan.core.DecodingTest" tests="32" skipped="0" failures="0" errors="0" timestamp="2026-12-02T16:16:11.652Z" hostname="vm" time="0.056">
   <properties/>
-  <testcase name="DTC letters and digits follow SAE J2012 bit layout()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
-  <testcase name="VIN year, make and check digit()" classname="com.pathscan.core.DecodingTest" time="0.004"/>
+  <testcase name="ATCS CAN status parsing and health()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="DTC letters and digits follow SAE J2012 bit layout()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
+  <testcase name="VIN year, make and check digit()" classname="com.pathscan.core.DecodingTest" time="0.003"/>
   <testcase name="protocol numbers()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
   <testcase name="KWP and UDS module DTC records()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
   <testcase name="J1939 DM1 line and fault decoding()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
-  <testcase name="pid scaling()" classname="com.pathscan.core.DecodingTest" time="0.002"/>
-  <testcase name="multi-PID reply is split by PID length()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="pid scaling()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="multi-PID reply is split by PID length()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
   <testcase name="definition matches modules by make, address and name()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
-  <testcase name="UDS status separates real faults from tests not yet run (real Ford Edge frames)()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="UDS status separates real faults from tests not yet run (real Ford Edge frames)()" classname="com.pathscan.core.DecodingTest" time="0.002"/>
   <testcase name="generic and KWP codes always count as faults()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
   <testcase name="CAN monitor tracks changed bytes per identifier()" classname="com.pathscan.core.DecodingTest" time="0.002"/>
   <testcase name="monitor status decoding()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
   <testcase name="config DID decoding()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
-  <testcase name="K-line mode 03 frame with padding()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
-  <testcase name="ISO 9141 frame()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="K-line mode 03 frame with padding()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="ISO 9141 frame()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
   <testcase name="as-built field extraction against an imported definition()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
   <testcase name="generic vs manufacturer classification()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
-  <testcase name="adapter voltage parsing()" classname="com.pathscan.core.DecodingTest" time="0.004"/>
-  <testcase name="dtc database describes generic codes only()" classname="com.pathscan.core.DecodingTest" time="0.01"/>
+  <testcase name="adapter voltage parsing()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="U-codes are flagged as communication faults()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="dtc database describes generic codes only()" classname="com.pathscan.core.DecodingTest" time="0.009"/>
   <testcase name="reply parsing strips progress lines and drops corrupt frames individually()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
-  <testcase name="live PID batching stays within one CAN frame()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="live PID batching stays within one CAN frame()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
   <testcase name="CAN mode 03 frame with count byte()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
   <testcase name="as-built applyField changes only the masked bits()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
   <testcase name="odometer comparison flags discrepancy, rollback and agreement()" classname="com.pathscan.core.DecodingTest" time="0.005"/>
   <testcase name="make from VIN()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
   <testcase name="CAN out-of-order frame is reported, not silently merged()" classname="com.pathscan.core.DecodingTest" time="0.003"/>
   <testcase name="standardized odometer PID A6 decodes 0point1 km per count()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
-  <testcase name="hex parser rejects junk()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
-  <testcase name="CAN multi-frame VIN is reassembled()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
-  <testcase name="KWP2000 frame parsing validates checksum and length()" classname="com.pathscan.core.DecodingTest" time="0.003"/>
+  <testcase name="hex parser rejects junk()" classname="com.pathscan.core.DecodingTest" time="0.0"/>
+  <testcase name="CAN multi-frame VIN is reassembled()" classname="com.pathscan.core.DecodingTest" time="0.001"/>
+  <testcase name="KWP2000 frame parsing validates checksum and length()" classname="com.pathscan.core.DecodingTest" time="0.002"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

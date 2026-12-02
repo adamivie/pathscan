@@ -853,6 +853,47 @@ class ScannerController(private val context: Context, private val settings: Sett
         say(if (out.isEmpty()) "No matching configuration blocks answered" else "Decoded configuration for ${out.size} module(s)")
     }
 
+    // ------------------------------------------------------------------ bus health
+
+    data class NetworkFault(val moduleLabel: String, val code: String, val description: String, val active: Boolean)
+
+    data class BusDebugState(
+        val running: Boolean = false,
+        val buses: List<com.pathscan.core.ModuleScanner.BusHealth> = emptyList(),
+        val networkFaults: List<NetworkFault> = emptyList(),
+    )
+
+    private val _busDebug = MutableStateFlow(BusDebugState())
+    val busDebug: StateFlow<BusDebugState> = _busDebug.asStateFlow()
+
+    /** Communication (U-code) faults from the last module scan, which modules can't hear whom. */
+    fun networkFaultsFromScan(): List<NetworkFault> =
+        _modules.value.modules.flatMap { m ->
+            m.faults.filter { it.isCommunication }.map {
+                NetworkFault(m.label, it.displayCode, dtcDb.describe(it, make), it.statusText?.contains("Active", ignoreCase = true) == true)
+            }
+        }
+
+    /**
+     * Samples each CAN bus for corruption (error counters + flagged frames) and gathers the
+     * communication faults from the last scan. All read-only.
+     */
+    fun checkBusHealth(buses: List<CanBus> = listOf(CanBus.HS, CanBus.MS)) = runOp("Checking bus health") { _, sc ->
+        _busDebug.update { it.copy(running = true, networkFaults = networkFaultsFromScan()) }
+        val results = ArrayList<com.pathscan.core.ModuleScanner.BusHealth>()
+        try {
+            for (bus in buses) {
+                _busy.value = Busy("Sampling ${bus.label}")
+                results += sc.busHealth(bus)
+                _busDebug.update { it.copy(buses = results.toList()) }
+            }
+        } finally {
+            _busDebug.update { it.copy(running = false, buses = results.toList(), networkFaults = networkFaultsFromScan()) }
+        }
+        val worst = results.mapNotNull { it.status?.health }.maxByOrNull { it.ordinal }
+        say("Bus health checked" + (worst?.let { ": worst ${it.name.lowercase().replace('_', ' ')}" } ?: ""))
+    }
+
     // ------------------------------------------------------------------ odometer check
 
     private val _odometer = MutableStateFlow<com.pathscan.core.OdometerReport?>(null)
