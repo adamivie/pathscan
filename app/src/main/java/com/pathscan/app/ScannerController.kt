@@ -22,6 +22,7 @@ import com.pathscan.core.ObdProtocol
 import com.pathscan.core.ObdSession
 import com.pathscan.core.ProtocolLog
 import com.pathscan.core.VehicleNotConnectedException
+import com.pathscan.core.VinMake
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -210,6 +211,7 @@ class ScannerController(private val context: Context, private val settings: Sett
                 null
             }
             _connection.value = current.copy(protocol = protocol, vin = vin, vehicleError = null)
+            scanner?.make = VinMake.fromVin(vin)
             say("Connected: ${protocol.label}")
         } catch (e: VehicleNotConnectedException) {
             _connection.value = current.copy(protocol = null, vehicleError = e.message)
@@ -432,7 +434,10 @@ class ScannerController(private val context: Context, private val settings: Sett
 
     // ------------------------------------------------------------------ reports
 
-    fun describe(dtc: Dtc): String = dtcDb.describe(dtc)
+    /** Vehicle make from the VIN, or null when unknown. */
+    val make: String? get() = VinMake.fromVin((_connection.value as? Connection.Connected)?.vin)
+
+    fun describe(dtc: Dtc): String = dtcDb.describe(dtc, make)
 
     fun reportText(): String = buildString {
         appendLine("PathScan report — ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
@@ -456,15 +461,22 @@ class ScannerController(private val context: Context, private val settings: Sett
         }
         appendLine()
         val m = _modules.value
-        appendLine("MODULES (experimental Nissan scan)")
+        appendLine("MODULES")
         if (m.scannedAt == null) appendLine("  not scanned")
-        m.modules.forEach { mod ->
+        if (m.modules.isNotEmpty()) appendLine("  ${m.modules.size} modules answered, ${m.modules.count { it.faults.isNotEmpty() }} with fault codes")
+        m.modules.sortedByDescending { it.faults.size }.forEach { mod ->
             appendLine("  ${mod.label} — ${mod.roleGuess} — ${mod.initMethod}")
-            appendLine("    Nissan session (10 C0): ${if (mod.nissanSession) "accepted" else "not accepted"}")
+            if (mod.nissanSession) appendLine("    Nissan diagnostic session (10 C0): accepted")
             mod.identification?.let { appendLine("    id: $it") }
             appendLine("    ${mod.dtcNote}")
             mod.exchanges.forEach { appendLine("    $it") }
-            mod.dtcs.forEach { d -> appendLine("    ${d.displayCode}  ${describe(d)}${d.status?.let { s -> "  [status ${hex(s)}]" } ?: ""}") }
+            if (mod.dtcService != null && mod.faults.isEmpty()) appendLine("    No fault codes")
+            mod.faults.forEach { d ->
+                appendLine("    ${d.displayCode}  ${describe(d)}")
+                val detail = listOfNotNull(d.failureText, d.statusText, d.status?.let { s -> "status ${hex(s)}" })
+                if (detail.isNotEmpty()) appendLine("      ${detail.joinToString(" · ")}")
+            }
+            if (mod.notRunCount > 0) appendLine("    (${mod.notRunCount} more listed whose test has not run yet; not faults)")
         }
         m.notes.forEach { appendLine("  note: $it") }
     }

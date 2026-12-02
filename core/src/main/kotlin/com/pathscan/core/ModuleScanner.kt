@@ -22,6 +22,9 @@ import kotlinx.coroutines.withContext
  */
 class ModuleScanner(private val obd: ObdSession) {
 
+    /** Vehicle make from the VIN, used only to label module roles. */
+    var make: String? = null
+
     private val elm get() = obd.elm
     private val log get() = elm.log
 
@@ -43,6 +46,8 @@ class ModuleScanner(private val obd: ObdSession) {
         val exchanges: List<String> = emptyList(),
         /** Whether the module accepted Nissan's diagnostic session (10 C0). */
         val nissanSession: Boolean = false,
+        /** Vehicle make at scan time (for role labels). */
+        val make: String? = null,
     ) {
         val label: String
             get() = when (bus) {
@@ -50,11 +55,17 @@ class ModuleScanner(private val obd: ObdSession) {
                 Bus.CAN -> "CAN module ${"%03X".format(address)} → ${"%03X".format(responseId ?: 0)}"
             }
 
-        /** Best guess at the module's role from the address range and the codes it reports. */
+        /** Real fault codes (UDS entries whose test simply has not run are left out). */
+        val faults: List<Dtc> get() = dtcs.filter { it.isFault }
+
+        /** UDS entries reported only because their test has not run yet. */
+        val notRunCount: Int get() = dtcs.size - faults.size
+
+        /** Best guess at the module's role: its own name if it gave one, else address and codes. */
         val roleGuess: String
             get() {
                 if (bus == Bus.KLINE) addressRole(address)?.let { return it }
-                if (bus == Bus.CAN) canRole(address)?.let { return it }
+                if (bus == Bus.CAN) canRole(address, make)?.let { return it }
                 val letters = dtcs.map { it.code[0] }.toSet()
                 return when {
                     letters == setOf('C') -> "chassis (ABS/VDC?)"
@@ -199,7 +210,7 @@ class ModuleScanner(private val obd: ObdSession) {
         val session = openNissanSession(send)
         val ident = kwpIdentification(send)
         val (dtcs, note, service) = readModuleDtcs(send)
-        return Module(Bus.KLINE, address, null, method, ident, dtcs, note, service, t.lines, session)
+        return Module(Bus.KLINE, address, null, method, ident, dtcs, note, service, t.lines, session, make)
     }
 
     private suspend fun klineRequest(
@@ -297,7 +308,7 @@ class ModuleScanner(private val obd: ObdSession) {
         val ident = kwpIdentification(send)
         val (dtcs, note, service) = readModuleDtcs(send)
         if (session) send(DEFAULT_SESSION) // hand the module back to its normal state
-        return Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service, t.lines, session)
+        return Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service, t.lines, session, make)
     }
 
     private suspend fun selectCanModule(req: Int, resp: Int) {
@@ -389,9 +400,22 @@ class ModuleScanner(private val obd: ObdSession) {
         return false
     }
 
+    /**
+     * Asks the module who it is: KWP2000 readECUIdentification (1A 81) first; if that is
+     * refused, the standard UDS identifiers system name (F197) and spare-part number (F187).
+     */
     private suspend fun kwpIdentification(send: suspend (IntArray) -> List<IntArray>): String? {
-        val resp = send(intArrayOf(0x1A, 0x81)).firstOrNull { it.firstOrNull() == 0x5A } ?: return null
-        val body = resp.drop(2)
+        send(intArrayOf(0x1A, 0x81)).firstOrNull { it.firstOrNull() == 0x5A }?.let { return printableOrHex(it.drop(2)) }
+        val parts = ArrayList<String>()
+        for (did in listOf(0xF197, 0xF187)) {
+            val r = send(intArrayOf(0x22, did shr 8, did and 0xFF))
+                .firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == did shr 8 && it[2] == did and 0xFF } ?: continue
+            printableOrHex(r.drop(3)).takeIf { it.isNotBlank() }?.let { parts += it }
+        }
+        return parts.joinToString(" · ").ifBlank { null }
+    }
+
+    private fun printableOrHex(body: List<Int>): String {
         val printable = body.filter { it in 0x20..0x7E }
         return if (printable.size >= body.size * 3 / 4 && printable.isNotEmpty()) {
             printable.map { it.toChar() }.joinToString("").trim()
@@ -473,11 +497,27 @@ class ModuleScanner(private val obd: ObdSession) {
             else -> null
         }
 
-        fun canRole(requestId: Int): String? = when (requestId) {
-            0x7E0 -> "engine (standard OBD id)"
-            0x7E1 -> "transmission (standard OBD id)"
-            else -> null
+        fun canRole(requestId: Int, make: String? = null): String? {
+            when (requestId) {
+                0x7E0 -> return "engine (standard OBD id)"
+                0x7E1 -> return "transmission (standard OBD id)"
+            }
+            if (make == "Ford" || make == "Lincoln") fordRoles[requestId]?.let { return "$it (typical Ford address)" }
+            return null
         }
+
+        /** Commonly documented Ford HS-CAN diagnostic addresses; shown as "typical", not certain. */
+        private val fordRoles = mapOf(
+            0x720 to "instrument cluster",
+            0x726 to "body control",
+            0x727 to "audio",
+            0x730 to "power steering",
+            0x733 to "climate control",
+            0x736 to "parking aid",
+            0x737 to "restraints (airbags)",
+            0x760 to "ABS / stability control",
+            0x7D0 to "SYNC / infotainment",
+        )
 
         /** Addresses tried by the quick scan: the J2178 ranges most likely to hold a module. */
         val quickKLineAddresses: List<Int> =

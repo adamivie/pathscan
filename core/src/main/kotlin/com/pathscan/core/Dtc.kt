@@ -29,6 +29,21 @@ data class Dtc(
 
     val displayCode: String get() = if (failureType != null) "$code-${Hex.byte(failureType)}" else code
 
+    /** Read with UDS (three-byte code + ISO 14229 status), so the status bits are meaningful. */
+    val isUds: Boolean get() = failureType != null && status != null
+
+    /**
+     * False only for UDS entries whose status says the test has not failed (just not run yet).
+     * Generic OBD-II and KWP2000 codes are always treated as faults.
+     */
+    val isFault: Boolean get() = !isUds || UdsStatus.isFault(status!!)
+
+    /** Plain-language status for UDS codes, or null when the status bits are not UDS. */
+    val statusText: String? get() = if (isUds) UdsStatus.summary(status!!) else null
+
+    /** Plain-language failure type ("circuit open") for codes with a failure-type byte. */
+    val failureText: String? get() = failureType?.let { FailureType.describe(it) }
+
     override fun equals(other: Any?): Boolean =
         other is Dtc && other.code == code && other.status == status && other.failureType == failureType
 

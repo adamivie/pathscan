@@ -5,12 +5,12 @@
                     <map id="android.intent.action.VIEW (used to start an activity)">
                         <location id="0"
                             file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/Screens.kt"
-                            line="128"
+                            line="134"
                             column="39"
-                            startOffset="5621"
-                            endLine="128"
+                            startOffset="6132"
+                            endLine="134"
                             endColumn="111"
-                            endOffset="5693"/>
+                            endOffset="6204"/>
                     </map>
                     <map id="android.settings.BLUETOOTH_SETTINGS (used to start an activity)">
                         <location id="0"
