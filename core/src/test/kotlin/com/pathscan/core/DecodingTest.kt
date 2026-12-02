@@ -132,9 +132,12 @@ class DecodingTest {
     @Test
     fun `dtc database describes generic codes only`() {
         val db = DtcDatabase.load()
-        assertTrue(db.size > 2000)
-        assertEquals("System Too Lean", db.describe("P0171"))
+        assertTrue(db.size > 9000)
+        assertTrue(db.describe("P0171").contains("Too Lean"))
         assertTrue(db.describe("P0011").contains("Camshaft"))
+        // Generic body/network codes are now described too (e.g. the airbag squib codes).
+        assertTrue(db.describe("B0001").contains("Deployment"))
+        assertTrue(db.describe("U0401", "Ford").contains("Invalid Data"))
         assertTrue(db.describe("P1148", "Nissan").startsWith("Nissan-specific"))
         assertTrue(db.describe("B1215", "Ford").startsWith("Ford-specific"))
         assertEquals("Manufacturer-specific code", db.describe("C1101"))
