@@ -58,6 +58,9 @@ object AsBuiltDefParser {
                 width = f.optInt("width", 1),
                 values = values,
                 notes = f.optString("notes").ifBlank { null },
+                role = f.optString("role").ifBlank { null },
+                unit = f.optString("unit").ifBlank { null },
+                scale = if (f.has("scale")) f.optDouble("scale", 1.0) else 1.0,
             )
         }
         return BlockDef(did, o.optString("name").ifBlank { "Block ${"%04X".format(did)}" }, fields)

@@ -174,6 +174,14 @@ class ObdSession(val elm: ElmLink) {
         return out
     }
 
+    /** Standardized odometer (mode 01 PID A6), in km, when the vehicle supports it. */
+    suspend fun readOdometer(): Double? {
+        val pid = Pids.get(0xA6) ?: return null
+        val r = query(intArrayOf(0x01, 0xA6))
+        val msg = r.messages.firstOrNull { it.data.size >= 2 + pid.bytes && it.data[0] == 0x41 && it.data[1] == 0xA6 } ?: return null
+        return pid.decode(msg.data.copyOfRange(2, 2 + pid.bytes))
+    }
+
     /** Battery voltage with two decimals from an OBDLink (STVR), falling back to ATRV. */
     suspend fun readVoltagePrecise(): Double? {
         val st = elm.st("VR2")

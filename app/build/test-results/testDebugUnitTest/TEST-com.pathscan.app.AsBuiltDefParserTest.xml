@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.pathscan.app.AsBuiltDefParserTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-02T14:10:08.976Z" hostname="vm" time="8.636">
+  <properties/>
+  <testcase name="parsesMasksAndValueMaps" classname="com.pathscan.app.AsBuiltDefParserTest" time="8.456"/>
+  <testcase name="parsesOdometerRole" classname="com.pathscan.app.AsBuiltDefParserTest" time="0.052"/>
+  <testcase name="rejectsBadJson" classname="com.pathscan.app.AsBuiltDefParserTest" time="0.036"/>
+  <testcase name="parsesTemplateAndDecodes" classname="com.pathscan.app.AsBuiltDefParserTest" time="0.085"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

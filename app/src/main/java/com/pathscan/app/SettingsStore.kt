@@ -50,6 +50,33 @@ class SettingsStore(context: Context) {
         prefs.edit { putString("vin.${d.vin}", o.toString()) }
     }
 
+    fun odometerHistory(vin: String): List<com.pathscan.core.OdometerHistory> {
+        val raw = prefs.getString("odo.$vin", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                com.pathscan.core.OdometerHistory(o.getString("src"), o.getDouble("km"), o.getLong("t"))
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun addOdometerHistory(vin: String, readings: List<com.pathscan.core.OdometerReading>) {
+        if (readings.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val arr = JSONArray(prefs.getString("odo.$vin", "[]"))
+        readings.forEach { r ->
+            arr.put(JSONObject().apply { put("src", r.source); put("km", r.km); put("t", now) })
+        }
+        // Keep the list bounded.
+        val trimmed = JSONArray()
+        val start = (arr.length() - 200).coerceAtLeast(0)
+        for (i in start until arr.length()) trimmed.put(arr.get(i))
+        prefs.edit { putString("odo.$vin", trimmed.toString()) }
+    }
+
     fun vehicleDetails(vin: String): ScannerController.VehicleDetails? {
         val raw = prefs.getString("vin.$vin", null) ?: return null
         return try {

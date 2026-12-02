@@ -853,6 +853,47 @@ class ScannerController(private val context: Context, private val settings: Sett
         say(if (out.isEmpty()) "No matching configuration blocks answered" else "Decoded configuration for ${out.size} module(s)")
     }
 
+    // ------------------------------------------------------------------ odometer check
+
+    private val _odometer = MutableStateFlow<com.pathscan.core.OdometerReport?>(null)
+    val odometer: StateFlow<com.pathscan.core.OdometerReport?> = _odometer.asStateFlow()
+
+    /**
+     * Gathers odometer readings from the standardized OBD PID and from any module whose imported
+     * definition marks a field with role "odometer", compares them, and checks them against this
+     * VIN's stored history (a value that dropped since last time is a hard rollback flag). All
+     * read-only. Stores the new readings to history.
+     */
+    fun checkOdometer() = runOp("Checking odometer") { session, sc ->
+        val readings = ArrayList<com.pathscan.core.OdometerReading>()
+        session.readOdometer()?.let { readings += com.pathscan.core.OdometerReading("OBD standard (PID A6)", it, "standard") }
+        val def = definition
+        if (def != null) {
+            for (module in _modules.value.modules) {
+                for (block in def.blocksFor(module)) {
+                    val odoFields = block.fields.filter { it.role.equals("odometer", ignoreCase = true) }
+                    if (odoFields.isEmpty()) continue
+                    val raw = sc.readBlocks(module, listOf(block.did))[block.did] ?: continue
+                    for (field in odoFields) {
+                        val v = com.pathscan.core.AsBuilt.extract(raw, field) ?: continue
+                        val inUnit = v * field.scale
+                        val km = if (field.unit.equals("mi", ignoreCase = true)) inUnit * 1.609344 else inUnit
+                        readings += com.pathscan.core.OdometerReading(module.label, km, "${block.didHex}/${field.name}")
+                    }
+                }
+            }
+        }
+        val vin = (_connection.value as? Connection.Connected)?.vin
+        val history = vin?.let { settings.odometerHistory(it) } ?: emptyList()
+        val report = com.pathscan.core.Odometer.compare(readings, history)
+        _odometer.value = report
+        vin?.let { settings.addOdometerHistory(it, readings) }
+        log.info("odometer: ${report.verdict} — ${report.summary}")
+        readings.forEach { log.info("  ${it.source}: ${"%,.0f".format(it.km)} km (${it.origin})") }
+        if (readings.isEmpty()) say("No odometer source responded. Import a definition that marks an odometer field, or the vehicle may not support PID A6.")
+        else say(report.summary)
+    }
+
     // ------------------------------------------------------------------ adapter details
 
     private val _adapterDetails = MutableStateFlow<List<Pair<String, String>>>(emptyList())

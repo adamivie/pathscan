@@ -195,3 +195,59 @@ fun HeavyDutyPane(controller: ScannerController, modifier: Modifier) {
         }
     }
 }
+
+// ------------------------------------------------------------------------------ odometer
+
+@androidx.compose.runtime.Composable
+fun OdometerPane(controller: ScannerController, imperial: Boolean, modifier: Modifier) {
+    val report by controller.odometer.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Odometer cross-check", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Reads the mileage each module stores and compares them. On an honest vehicle they agree; a rolled-back " +
+                    "cluster disagrees with modules that were not reset. It also remembers each reading, so a value that " +
+                    "ever drops between checks is flagged. Reads the standard odometer (PID A6) plus any module whose " +
+                    "imported definition marks an odometer field. Read-only.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            GlowButton("Check odometer", enabled = busy == null || busy?.label == "Live data", onClick = { controller.checkOdometer() })
+        }
+        report?.let { r ->
+            val level = when (r.verdict) {
+                com.pathscan.core.OdometerVerdict.CONSISTENT -> Level.NORMAL
+                com.pathscan.core.OdometerVerdict.DISCREPANCY -> Level.WARNING
+                com.pathscan.core.OdometerVerdict.LIKELY_TAMPERED -> Level.CRITICAL
+                com.pathscan.core.OdometerVerdict.NO_DATA -> Level.NORMAL
+            }
+            val highlight = when (level) {
+                Level.NORMAL -> null
+                Level.WARNING -> Tokens.Warning
+                Level.CRITICAL -> Tokens.Critical
+            }
+            GlassCard(Modifier.fillMaxWidth(), highlight = highlight) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val word = when (r.verdict) {
+                        com.pathscan.core.OdometerVerdict.CONSISTENT -> "CONSISTENT"
+                        com.pathscan.core.OdometerVerdict.DISCREPANCY -> "DISCREPANCY"
+                        com.pathscan.core.OdometerVerdict.LIKELY_TAMPERED -> "LIKELY TAMPERED"
+                        com.pathscan.core.OdometerVerdict.NO_DATA -> "NO DATA"
+                    }
+                    StatusPill(Status(level, word))
+                }
+                Text(r.summary, style = MaterialTheme.typography.bodyMedium)
+                r.readings.forEach { reading ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(reading.source, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        val value = if (imperial) "%,.0f mi".format(reading.miles()) else "%,.0f km".format(reading.km)
+                        Text(
+                            value, style = MaterialTheme.typography.bodySmall,
+                            color = if (reading.source in r.lowSources || reading.source in r.decreasedSources) Tokens.Critical else Tokens.TextPrimary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

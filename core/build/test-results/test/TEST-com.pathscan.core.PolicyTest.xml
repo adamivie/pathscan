@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.pathscan.core.PolicyTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-02T10:59:04.892Z" hostname="vm" time="0.01">
+<testsuite name="com.pathscan.core.PolicyTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-02T14:09:38.331Z" hostname="vm" time="0.007">
   <properties/>
-  <testcase name="clearing requires explicit permission()" classname="com.pathscan.core.PolicyTest" time="0.003"/>
-  <testcase name="adapter commands are allow-listed()" classname="com.pathscan.core.PolicyTest" time="0.002"/>
-  <testcase name="writes, routines, security, resets and programming are refused()" classname="com.pathscan.core.PolicyTest" time="0.002"/>
-  <testcase name="active mode permits bidirectional services, default mode refuses them()" classname="com.pathscan.core.PolicyTest" time="0.001"/>
-  <testcase name="read services are allowed()" classname="com.pathscan.core.PolicyTest" time="0.001"/>
+  <testcase name="clearing requires explicit permission()" classname="com.pathscan.core.PolicyTest" time="0.002"/>
+  <testcase name="adapter commands are allow-listed()" classname="com.pathscan.core.PolicyTest" time="0.001"/>
+  <testcase name="writes, routines, security, resets and programming are refused()" classname="com.pathscan.core.PolicyTest" time="0.001"/>
+  <testcase name="active mode permits bidirectional services, default mode refuses them()" classname="com.pathscan.core.PolicyTest" time="0.0"/>
+  <testcase name="read services are allowed()" classname="com.pathscan.core.PolicyTest" time="0.0"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

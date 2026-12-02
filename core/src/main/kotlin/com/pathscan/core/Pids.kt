@@ -79,6 +79,7 @@ object Pids {
         Pid(0x49, "Accelerator pedal position D", 1, "%", ::pct),
         Pid(0x4A, "Accelerator pedal position E", 1, "%", ::pct),
         Pid(0x4C, "Commanded throttle actuator", 1, "%", ::pct),
+        Pid(0xA6, "Odometer", 4, "km", { a -> ((a[0].toLong() shl 24) or (a[1].toLong() shl 16) or (a[2].toLong() shl 8) or a[3].toLong()) / 10.0 }, kmToMi),
     )
 
     private val byId = all.associateBy { it.id }
