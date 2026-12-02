@@ -4,7 +4,24 @@
             "outputFile": "com.pathscan.app-mergeReleaseResources-2:/values-si/values-si.xml",
             "map": [
                 {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/39edcf01e19168abb60e3be7f4a61e6e/transformed/ui-release/res/values-si/values-si.xml",
+                    "source": "/root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/res/values-si/values-si.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8,9",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,157,260,365,470,569,673,787",
+                        "endColumns": "101,102,104,104,98,103,113,100",
+                        "endOffsets": "152,255,360,465,564,668,782,883"
+                    },
+                    "to": {
+                        "startLines": "3,4,5,6,7,8,9,83",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "184,286,389,494,599,698,802,8429",
+                        "endColumns": "101,102,104,104,98,103,113,100",
+                        "endOffsets": "281,384,489,594,693,797,911,8525"
+                    }
+                },
+                {
+                    "source": "/root/.gradle/caches/8.14.3/transforms/f134023bcd3077940725228ed1a4c4bf/transformed/ui-release/res/values-si/values-si.xml",
                     "from": {
                         "startLines": "3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -21,7 +38,7 @@
                     }
                 },
                 {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/40ddcc065ad578d240576f4eba6e0939/transformed/foundation-release/res/values-si/values-si.xml",
+                    "source": "/root/.gradle/caches/8.14.3/transforms/ad227d327fe0fb0979a4c2bc5bd71aa6/transformed/foundation-release/res/values-si/values-si.xml",
                     "from": {
                         "startLines": "2,3,4",
                         "startColumns": "4,4,4",
@@ -38,7 +55,7 @@
                     }
                 },
                 {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/97aab575b1625098b84f8fc6a354d338/transformed/material3-release/res/values-si/values-si.xml",
+                    "source": "/root/.gradle/caches/8.14.3/transforms/dfe9960a9bab49a5c43d0619674f534c/transformed/material3-release/res/values-si/values-si.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -52,23 +69,6 @@
                         "startOffsets": "1544,1660,1777,1888,2005,2103,2200,2314,2443,2563,2702,2786,2892,2983,3080,3194,3322,3433,3561,3687,3819,3992,4116,4233,4353,4474,4566,4661,4780,4901,5002,5105,5209,5340,5476,5583,5680,5756,5852,5950,6055,6141,6230,6324,6407,6490,6589,6689,6781,6882,6970,7081,7183,7295,7416,7498,7606",
                         "endColumns": "115,116,110,116,97,96,113,128,119,138,83,105,90,96,113,127,110,127,125,131,172,123,116,119,120,91,94,118,120,100,102,103,130,135,106,96,75,95,97,104,85,88,93,82,82,98,99,91,100,87,110,101,111,120,81,107,98",
                         "endOffsets": "1655,1772,1883,2000,2098,2195,2309,2438,2558,2697,2781,2887,2978,3075,3189,3317,3428,3556,3682,3814,3987,4111,4228,4348,4469,4561,4656,4775,4896,4997,5100,5204,5335,5471,5578,5675,5751,5847,5945,6050,6136,6225,6319,6402,6485,6584,6684,6776,6877,6965,7076,7178,7290,7411,7493,7601,7700"
-                    }
-                },
-                {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/5e81e3e3dc5aaa50be5277215b3ef03c/transformed/core-1.16.0/res/values-si/values-si.xml",
-                    "from": {
-                        "startLines": "2,3,4,5,6,7,8,9",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "55,157,260,365,470,569,673,787",
-                        "endColumns": "101,102,104,104,98,103,113,100",
-                        "endOffsets": "152,255,360,465,564,668,782,883"
-                    },
-                    "to": {
-                        "startLines": "3,4,5,6,7,8,9,83",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "184,286,389,494,599,698,802,8429",
-                        "endColumns": "101,102,104,104,98,103,113,100",
-                        "endOffsets": "281,384,489,594,693,797,911,8525"
                     }
                 }
             ]

@@ -246,6 +246,18 @@ class ObdSession(val elm: ElmLink) {
         return out
     }
 
+    /** Reads one mode 01 parameter from [source] (or any ECU). Null when it does not answer. */
+    suspend fun readPid(pid: Pid, source: Int? = primaryEcu): Double? {
+        val r = query(intArrayOf(0x01, pid.id))
+        val msgs = if (source != null) r.from(source) else r.messages
+        val msg = msgs.firstOrNull { it.data.size >= 2 + pid.bytes && it.data[0] == 0x41 && it.data[1] == pid.id } ?: return null
+        return pid.decode(msg.data.copyOfRange(2, 2 + pid.bytes))
+    }
+
+    /** Battery voltage measured by the adapter at the diagnostic connector (ATRV). */
+    suspend fun readAdapterVoltage(): Double? =
+        elm.at("RV").lines.firstOrNull()?.let { parseVoltage(it) }
+
     fun livePidsFor(source: Int? = primaryEcu): List<Pid> {
         val supported = source?.let { supportedPids[it] } ?: supportedPids.values.flatten().toSet()
         return Pids.all.filter { it.id in supported }
@@ -266,6 +278,10 @@ class ObdSession(val elm: ElmLink) {
             "Reserved", "Exhaust gas sensor", "Particulate filter", "EGR/VVT system",
         )
         private val continuousMonitors = listOf("Misfire", "Fuel system", "Comprehensive components")
+
+        /** Parses an ATRV answer such as "12.6V". */
+        fun parseVoltage(text: String): Double? =
+            Regex("([0-9]+(?:\\.[0-9]+)?)\\s*V", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toDoubleOrNull()
 
         /** Decodes PID 01 01 bytes A..D per SAE J1979. */
         fun decodeMonitorStatus(source: Int, abcd: IntArray): MonitorStatus {

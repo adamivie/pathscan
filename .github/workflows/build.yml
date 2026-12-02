@@ -36,6 +36,24 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      # Maven Central rate-limits shared CI IP ranges (HTTP 429). Resolve through Google's
+      # public Central mirror first; Central itself stays as the fallback.
+      - name: Use the Google Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          beforeSettings { settings ->
+              def mirror = { handler ->
+                  handler.maven {
+                      name = "GoogleCentralMirror"
+                      url = "https://maven-central.storage-download.googleapis.com/maven2/"
+                  }
+              }
+              settings.pluginManagement.repositories(mirror)
+              settings.dependencyResolutionManagement.repositories(mirror)
+          }
+          GRADLE
+
       # Optional private signing key. Without these secrets the committed sideload key is used,
       # which keeps every build installable as an update over the previous one.
       - name: Restore signing key
@@ -52,6 +70,31 @@ jobs:
           PATHSCAN_KEY_ALIAS: ${{ secrets.PATHSCAN_KEY_ALIAS }}
           PATHSCAN_KEY_PASSWORD: ${{ secrets.PATHSCAN_KEY_PASSWORD }}
         run: ./gradlew :core:test :app:lintRelease :app:assembleRelease --console=plain
+
+      # Renders key screens on the JVM (Robolectric) so UI changes can be reviewed as images.
+      - name: Render screenshots
+        env:
+          ROBOLECTRIC_REPO: https://maven-central.storage-download.googleapis.com/maven2/
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: app/build/screenshots/
+          if-no-files-found: warn
+
+      # Also keep the latest renders on a branch, viewable on GitHub without downloading artifacts.
+      - name: Publish screenshots to the ci-screenshots branch
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          cd app/build/screenshots
+          git init -q -b ci-screenshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Screenshots from $GITHUB_SHA"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-screenshots
 
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk "PathScan-${{ github.run_number }}.apk"

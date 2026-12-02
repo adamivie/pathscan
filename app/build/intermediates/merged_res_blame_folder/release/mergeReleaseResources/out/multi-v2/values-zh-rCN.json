@@ -4,7 +4,24 @@
             "outputFile": "com.pathscan.app-mergeReleaseResources-2:/values-zh-rCN/values-zh-rCN.xml",
             "map": [
                 {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/97aab575b1625098b84f8fc6a354d338/transformed/material3-release/res/values-zh-rCN/values-zh-rCN.xml",
+                    "source": "/root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/res/values-zh-rCN/values-zh-rCN.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8,9",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,147,248,342,436,529,623,719",
+                        "endColumns": "91,100,93,93,92,93,95,100",
+                        "endOffsets": "142,243,337,431,524,618,714,815"
+                    },
+                    "to": {
+                        "startLines": "3,4,5,6,7,8,9,83",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "176,268,369,463,557,650,744,7601",
+                        "endColumns": "91,100,93,93,92,93,95,100",
+                        "endOffsets": "263,364,458,552,645,739,835,7697"
+                    }
+                },
+                {
+                    "source": "/root/.gradle/caches/8.14.3/transforms/dfe9960a9bab49a5c43d0619674f534c/transformed/material3-release/res/values-zh-rCN/values-zh-rCN.xml",
                     "from": {
                         "startLines": "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58",
                         "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
@@ -21,24 +38,7 @@
                     }
                 },
                 {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/39edcf01e19168abb60e3be7f4a61e6e/transformed/ui-release/res/values-zh-rCN/values-zh-rCN.xml",
-                    "from": {
-                        "startLines": "3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21",
-                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
-                        "startOffsets": "177,254,330,415,506,583,657,734,812,887,960,1035,1103,1184,1257,1329,1400,1473,1539",
-                        "endColumns": "76,75,84,90,76,73,76,77,74,72,74,67,80,72,71,70,72,65,115",
-                        "endOffsets": "249,325,410,501,578,652,729,807,882,955,1030,1098,1179,1252,1324,1395,1468,1534,1650"
-                    },
-                    "to": {
-                        "startLines": "10,11,12,13,14,15,16,74,75,76,77,78,79,80,81,82,84,85,86",
-                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
-                        "startOffsets": "840,917,993,1078,1169,1246,1320,6935,7013,7088,7161,7236,7304,7385,7458,7530,7702,7775,7841",
-                        "endColumns": "76,75,84,90,76,73,76,77,74,72,74,67,80,72,71,70,72,65,115",
-                        "endOffsets": "912,988,1073,1164,1241,1315,1392,7008,7083,7156,7231,7299,7380,7453,7525,7596,7770,7836,7952"
-                    }
-                },
-                {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/40ddcc065ad578d240576f4eba6e0939/transformed/foundation-release/res/values-zh-rCN/values-zh-rCN.xml",
+                    "source": "/root/.gradle/caches/8.14.3/transforms/ad227d327fe0fb0979a4c2bc5bd71aa6/transformed/foundation-release/res/values-zh-rCN/values-zh-rCN.xml",
                     "from": {
                         "startLines": "2,3,4",
                         "startColumns": "4,4,4",
@@ -55,20 +55,20 @@
                     }
                 },
                 {
-                    "source": "/root/.gradle/caches/8.14.3/transforms/5e81e3e3dc5aaa50be5277215b3ef03c/transformed/core-1.16.0/res/values-zh-rCN/values-zh-rCN.xml",
+                    "source": "/root/.gradle/caches/8.14.3/transforms/f134023bcd3077940725228ed1a4c4bf/transformed/ui-release/res/values-zh-rCN/values-zh-rCN.xml",
                     "from": {
-                        "startLines": "2,3,4,5,6,7,8,9",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "55,147,248,342,436,529,623,719",
-                        "endColumns": "91,100,93,93,92,93,95,100",
-                        "endOffsets": "142,243,337,431,524,618,714,815"
+                        "startLines": "3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21",
+                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
+                        "startOffsets": "177,254,330,415,506,583,657,734,812,887,960,1035,1103,1184,1257,1329,1400,1473,1539",
+                        "endColumns": "76,75,84,90,76,73,76,77,74,72,74,67,80,72,71,70,72,65,115",
+                        "endOffsets": "249,325,410,501,578,652,729,807,882,955,1030,1098,1179,1252,1324,1395,1468,1534,1650"
                     },
                     "to": {
-                        "startLines": "3,4,5,6,7,8,9,83",
-                        "startColumns": "4,4,4,4,4,4,4,4",
-                        "startOffsets": "176,268,369,463,557,650,744,7601",
-                        "endColumns": "91,100,93,93,92,93,95,100",
-                        "endOffsets": "263,364,458,552,645,739,835,7697"
+                        "startLines": "10,11,12,13,14,15,16,74,75,76,77,78,79,80,81,82,84,85,86",
+                        "startColumns": "4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4",
+                        "startOffsets": "840,917,993,1078,1169,1246,1320,6935,7013,7088,7161,7236,7304,7385,7458,7530,7702,7775,7841",
+                        "endColumns": "76,75,84,90,76,73,76,77,74,72,74,67,80,72,71,70,72,65,115",
+                        "endOffsets": "912,988,1073,1164,1241,1315,1392,7008,7083,7156,7231,7299,7380,7453,7525,7596,7770,7836,7952"
                     }
                 }
             ]

@@ -2,6 +2,14 @@ R_DEF: Internal format may change without notice
 local
 drawable ic_launcher_background
 drawable ic_launcher_foreground
+font audiowide
+font exo2
+font inter_bold
+font inter_regular
+font orbitron
+font rajdhani_bold
+font rajdhani_medium
+font share_tech_mono
 mipmap ic_launcher
 string app_name
 style Theme.PathScan

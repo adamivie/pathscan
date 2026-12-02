@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.pathscan.core.SessionTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:40:21.912Z" hostname="vm" time="11.766">
+<testsuite name="com.pathscan.core.SessionTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-02T02:59:30.736Z" hostname="vm" time="10.767">
   <properties/>
-  <testcase name="cancelled module scan still restores generic mode()" classname="com.pathscan.core.SessionTest" time="1.1"/>
-  <testcase name="policy violations never reach the adapter()" classname="com.pathscan.core.SessionTest" time="0.011"/>
-  <testcase name="2005 Pathfinder log replay - K-line hang and busy bus do not abort, CAN modules read after Nissan session()" classname="com.pathscan.core.SessionTest" time="10.27"/>
-  <testcase name="CAN vehicle generic read and module scan with UDS fallback()" classname="com.pathscan.core.SessionTest" time="0.027"/>
-  <testcase name="K-line module scan finds the module, reads and clears its codes, and restores generic mode()" classname="com.pathscan.core.SessionTest" time="0.021"/>
-  <testcase name="timeout recovery interrupts without sending an empty line()" classname="com.pathscan.core.SessionTest" time="0.311"/>
-  <testcase name="K-line Nissan generic OBD-II read()" classname="com.pathscan.core.SessionTest" time="0.015"/>
-  <testcase name="CAN scan on a K-line-only vehicle stops immediately()" classname="com.pathscan.core.SessionTest" time="0.009"/>
+  <testcase name="cancelled module scan still restores generic mode()" classname="com.pathscan.core.SessionTest" time="0.074"/>
+  <testcase name="policy violations never reach the adapter()" classname="com.pathscan.core.SessionTest" time="0.008"/>
+  <testcase name="2005 Pathfinder log replay - K-line hang and busy bus do not abort, CAN modules read after Nissan session()" classname="com.pathscan.core.SessionTest" time="10.295"/>
+  <testcase name="CAN vehicle generic read and module scan with UDS fallback()" classname="com.pathscan.core.SessionTest" time="0.026"/>
+  <testcase name="K-line module scan finds the module, reads and clears its codes, and restores generic mode()" classname="com.pathscan.core.SessionTest" time="0.027"/>
+  <testcase name="timeout recovery interrupts without sending an empty line()" classname="com.pathscan.core.SessionTest" time="0.309"/>
+  <testcase name="K-line Nissan generic OBD-II read()" classname="com.pathscan.core.SessionTest" time="0.016"/>
+  <testcase name="CAN scan on a K-line-only vehicle stops immediately()" classname="com.pathscan.core.SessionTest" time="0.008"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

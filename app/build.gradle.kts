@@ -17,8 +17,10 @@ android {
         applicationId = "com.pathscan.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0-local"}"
+        // Minutes since the Unix epoch: always increases, whether built locally or in CI, so any
+        // newer build installs over an older one.
+        versionCode = (System.currentTimeMillis() / 60_000L).toInt()
+        versionName = "0.2.${System.getenv("GITHUB_RUN_NUMBER") ?: "local"}"
     }
 
     signingConfigs {
@@ -57,6 +59,17 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                test.systemProperty("robolectric.graphicsMode", "NATIVE")
+                // Optional mirror for the Android system jars Robolectric downloads at runtime.
+                System.getenv("ROBOLECTRIC_REPO")?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
+            }
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -82,4 +95,11 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core)
+
+    // Screenshot rendering on the JVM (no emulator): ./gradlew :app:testDebugUnitTest
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

@@ -23,8 +23,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pathscan.app.ui.GlassCard
 import com.pathscan.core.Dtc
 import com.pathscan.core.ModuleScanner
 import com.pathscan.core.ProtocolLog
@@ -64,8 +63,8 @@ private typealias Conn = ScannerController.Connection
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
@@ -372,35 +371,6 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = checked, onCheckedChange = onChange)
         Text(label, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-// ------------------------------------------------------------------------------ live
-
-@Composable
-fun LiveScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
-    NeedsVehicle(connection, modifier) {
-        val values by controller.live.collectAsStateWithLifecycle()
-        val running by controller.liveRunning.collectAsStateWithLifecycle()
-        val busy by controller.busy.collectAsStateWithLifecycle()
-        Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (running) {
-                    Button(onClick = { controller.stopLive() }) { Text("Stop") }
-                } else {
-                    Button(onClick = { controller.startLive() }, enabled = busy == null) { Text("Start live data") }
-                }
-            }
-            if (values.isEmpty() && !running) Text("Shows every parameter the engine computer reports as supported. K-line is slow, so each value refreshes roughly every 1-3 seconds.")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(values, key = { it.pid.id }) { v ->
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(v.pid.name, Modifier.weight(1f))
-                        Text(v.pid.format(v.value), fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
     }
 }
 
