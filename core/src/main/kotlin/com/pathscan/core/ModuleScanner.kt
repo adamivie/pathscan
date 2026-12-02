@@ -816,17 +816,56 @@ class ModuleScanner(private val obd: ObdSession) {
             return null
         }
 
-        /** Commonly documented Ford HS-CAN diagnostic addresses; shown as "typical", not certain. */
+        /**
+         * Commonly documented Ford/Lincoln CAN diagnostic addresses; shown as "typical", not
+         * certain, because the module at an address varies with model year and options. Sourced
+         * from the community CarCoding Ford ECU map plus FORScan-derived community tables; acronyms
+         * kept so a label can be traced back. Addresses not listed here stay "unknown role" rather
+         * than being guessed.
+         */
         private val fordRoles = mapOf(
-            0x720 to "instrument cluster",
-            0x726 to "body control",
-            0x727 to "audio",
-            0x730 to "power steering",
-            0x733 to "climate control",
-            0x736 to "parking aid",
-            0x737 to "restraints (airbags)",
+            0x703 to "all-wheel drive / transfer case (AWD)",
+            0x706 to "front camera / ADAS (IPMA)",
+            0x716 to "gateway (GWM)",
+            0x720 to "instrument cluster (IPC)",
+            0x721 to "vehicle dynamics / suspension (VDM)",
+            0x723 to "HV battery energy control B (BECMB)",
+            0x724 to "steering column control (SCCM)",
+            0x725 to "wireless accessory charging (WACM)",
+            0x726 to "body control (BCM)",
+            0x727 to "audio (ACM)",
+            0x730 to "power steering (PSCM)",
+            0x731 to "remote function actuator — immobiliser/alarm (RFA)",
+            0x732 to "gear shift module (GSM)",
+            0x733 to "climate control (HVAC)",
+            0x734 to "headlamp control (HCM)",
+            0x736 to "parking aid (PAM)",
+            0x737 to "restraints (airbags) (RCM)",
+            0x740 to "driver door module (DDM)",
+            0x741 to "passenger door module (PDM)",
+            0x744 to "driver seat module (DSM)",
+            0x746 to "DC/DC converter (DCDC)",
+            0x750 to "pedestrian alert control (PACM)",
+            0x754 to "telematics / FordPass (TCU)",
+            0x757 to "trailer brake (TBM)",
             0x760 to "ABS / stability control",
-            0x7D0 to "SYNC / infotainment",
+            0x761 to "transfer case (TCCM)",
+            0x762 to "steering (SCMF)",
+            0x764 to "adaptive cruise radar (CCM)",
+            0x765 to "occupant classification — airbag (OCSM)",
+            0x775 to "liftgate / rear gate module (RGTM)",
+            0x783 to "audio DSP amplifier (DSP)",
+            0x791 to "trailer module (TRM)",
+            0x792 to "all-terrain control (ATCM)",
+            0x797 to "steering angle sensor (SASM)",
+            0x7B2 to "head-up display (HUD)",
+            0x7C4 to "blind spot left (SODL)",
+            0x7C5 to "steering effort control (SECM)",
+            0x7C6 to "blind spot right (SODR)",
+            0x7D0 to "SYNC / infotainment (APIM)",
+            0x7D1 to "on-board charger (OBCC)",
+            0x7E2 to "charger / secondary OBD (SOBDM)",
+            0x7E4 to "HV battery energy control (BECM)",
         )
 
         /** Addresses tried by the quick scan: the J2178 ranges most likely to hold a module. */
