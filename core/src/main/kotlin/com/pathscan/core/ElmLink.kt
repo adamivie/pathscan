@@ -112,9 +112,10 @@ class ElmLink(
         timeoutMs: Long = 5_000,
         allowClear: Boolean = false,
         expectedResponses: Int? = null,
+        allowWrite: Boolean = false,
     ): ElmReply {
         try {
-            CommandPolicy.checkRequest(payload, allowClear)
+            CommandPolicy.checkRequest(payload, allowClear, allowWrite)
         } catch (v: CommandPolicy.Violation) {
             log.error(v.message ?: "refused")
             throw v
@@ -174,12 +175,12 @@ class ElmLink(
     }
 
     /** Raw entry used by the console screen: routes to the right policy check first. */
-    suspend fun console(input: String, allowClear: Boolean = false): ElmReply {
+    suspend fun console(input: String, allowClear: Boolean = false, allowWrite: Boolean = false): ElmReply {
         val trimmed = input.trim().uppercase()
         return when {
             trimmed.startsWith("AT") -> at(trimmed.removePrefix("AT"))
             trimmed.startsWith("ST") -> st(trimmed.removePrefix("ST"))
-            else -> request(Hex.parse(trimmed), allowClear = allowClear)
+            else -> request(Hex.parse(trimmed), allowClear = allowClear, allowWrite = allowWrite)
         }
     }
 

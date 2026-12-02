@@ -40,6 +40,21 @@ class PolicyTest {
     }
 
     @Test
+    fun `active mode permits bidirectional services, default mode refuses them`() {
+        // Refused without allowWrite...
+        refuses(0x2E, 0xF1, 0x90, 0x00)
+        refuses(0x2F, 0x01, 0x03)
+        refuses(0x31, 0x01, 0x02, 0x03)
+        refuses(0x27, 0x01)
+        // ...allowed with it.
+        CommandPolicy.checkRequest(intArrayOf(0x2E, 0xDE, 0x00, 0x01), allowClear = false, allowWrite = true)
+        CommandPolicy.checkRequest(intArrayOf(0x2F, 0x01, 0x03, 0x01), allowClear = false, allowWrite = true)
+        CommandPolicy.checkRequest(intArrayOf(0x31, 0x01, 0x02, 0x03), allowClear = false, allowWrite = true)
+        CommandPolicy.checkRequest(intArrayOf(0x27, 0x01), allowClear = false, allowWrite = true)
+        CommandPolicy.checkRequest(intArrayOf(0x10, 0x03), allowClear = false, allowWrite = true)
+    }
+
+    @Test
     fun `writes, routines, security, resets and programming are refused`() {
         refuses(0x27, 0x01) // security access
         refuses(0x2E, 0xF1, 0x90, 0x00) // write data by identifier

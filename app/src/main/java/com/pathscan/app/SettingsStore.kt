@@ -119,6 +119,7 @@ class SettingsStore(context: Context) {
                 autoReconnect = o.optBoolean("autoReconnect", d.autoReconnect),
                 autoStartLive = o.optBoolean("autoStartLive", d.autoStartLive),
                 vibrateOnCritical = o.optBoolean("vibrate", d.vibrateOnCritical),
+                activeMode = o.optBoolean("activeMode", d.activeMode),
                 lastAdapterAddress = o.optString("lastAddress").ifBlank { null },
                 lastAdapterName = o.optString("lastName").ifBlank { null },
             )
@@ -132,6 +133,7 @@ class SettingsStore(context: Context) {
         put("autoReconnect", b.autoReconnect)
         put("autoStartLive", b.autoStartLive)
         put("vibrate", b.vibrateOnCritical)
+        put("activeMode", b.activeMode)
         b.lastAdapterAddress?.let { put("lastAddress", it) }
         b.lastAdapterName?.let { put("lastName", it) }
     }
@@ -240,6 +242,8 @@ data class Behavior(
     val autoStartLive: Boolean = true,
     /** Vibrate when a dashboard value enters its critical range. */
     val vibrateOnCritical: Boolean = true,
+    /** Opt-in: allow bidirectional writes/actuation (config edits, output tests, routines). */
+    val activeMode: Boolean = false,
     val lastAdapterAddress: String? = null,
     val lastAdapterName: String? = null,
 )

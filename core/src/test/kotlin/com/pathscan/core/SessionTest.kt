@@ -286,6 +286,47 @@ class SessionTest {
     }
 
     @Test
+    fun `guided config write reads, writes only masked bits, and verifies`(): Unit = runBlocking {
+        withTimeout(20_000) {
+            val vehicle = CanVehicle()
+            val (_, obd) = session(vehicle)
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            val scanner = ModuleScanner(obd)
+            val module = scanner.scanCan(listOf(0x743), onProgress = {}).modules.single()
+            val block = BlockDef(
+                0xDE00, "Config",
+                listOf(
+                    FieldDef("Flag", byteIndex = 3, mask = 0x01, values = mapOf(0L to "off", 1L to "on")),
+                    FieldDef("Word", byteIndex = 5, mask = 0xFFFF, width = 2),
+                ),
+            )
+            // byte3 starts at 0x05 (flag bit set); clear the flag and set the word.
+            val out = scanner.writeField(module, block, mapOf("Flag" to 0L, "Word" to 0xABCDL))
+            assertTrue(out.ok, out.message)
+            assertEquals("00 00 00 05 00 12 34", Hex.bytes(out.before!!))
+            assertEquals("00 00 00 04 00 AB CD", Hex.bytes(out.after!!))
+            // The vehicle's stored block actually changed only in the masked bits.
+            assertEquals(listOf(0x00, 0x00, 0x00, 0x04, 0x00, 0xAB, 0xCD), vehicle.configBlock.toList())
+        }
+    }
+
+    @Test
+    fun `a write is refused unless active mode allows it`(): Unit = runBlocking {
+        withTimeout(10_000) {
+            val (fake, obd) = session(CanVehicle())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            // Default mode: a 0x2E write never reaches the adapter.
+            assertFailsWith<CommandPolicy.Violation> { obd.elm.request(intArrayOf(0x2E, 0xDE, 0x00, 0x01)) }
+            assertFalse(fake.commands.any { it.startsWith("2EDE00") })
+            // With allowWrite it is sent.
+            obd.elm.request(intArrayOf(0x2E, 0xDE, 0x00, 0x01), allowWrite = true)
+            assertTrue(fake.commands.any { it.startsWith("2EDE00") })
+        }
+    }
+
+    @Test
     fun `policy violations never reach the adapter`(): Unit = runBlocking {
         withTimeout(10_000) {
             val (fake, obd) = session(KLineNissan())

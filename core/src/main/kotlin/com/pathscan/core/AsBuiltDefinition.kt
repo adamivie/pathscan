@@ -68,6 +68,26 @@ object AsBuilt {
         return DecodedBlock(def, raw, decoded)
     }
 
+    /**
+     * Returns a copy of [block] with [field]'s bits set to [value]. Only the masked bits change;
+     * every other bit is preserved. Throws when the field or value does not fit.
+     */
+    fun applyField(block: IntArray, field: FieldDef, value: Long): IntArray {
+        require(field.width in 1..4) { "field width must be 1-4 bytes" }
+        require(field.byteIndex >= 0 && field.byteIndex + field.width <= block.size) { "field does not fit the block" }
+        require(field.mask != 0L) { "field has no mask" }
+        val shift = java.lang.Long.numberOfTrailingZeros(field.mask)
+        require((value shl shift) and field.mask.inv() == 0L) { "value $value does not fit the mask" }
+        var word = 0L
+        for (i in 0 until field.width) word = (word shl 8) or (block[field.byteIndex + i].toLong() and 0xFF)
+        word = (word and field.mask.inv()) or ((value shl shift) and field.mask)
+        val out = block.copyOf()
+        for (i in 0 until field.width) {
+            out[field.byteIndex + field.width - 1 - i] = ((word ushr (i * 8)) and 0xFF).toInt()
+        }
+        return out
+    }
+
     /** Big-endian masked extraction; null when the field runs past the available bytes. */
     fun extract(raw: IntArray, f: FieldDef): Long? {
         if (f.width < 1 || f.width > 4) return null

@@ -299,4 +299,18 @@ class DecodingTest {
         assertFalse(ModuleMatch(make = "Nissan").matches(rcm))
         assertFalse(ModuleMatch(address = 0x720).matches(rcm))
     }
+
+    @Test
+    fun `as-built applyField changes only the masked bits`() {
+        val block = Hex.parse("00 00 00 05 00 12 34")
+        val flag = FieldDef("flag", byteIndex = 3, mask = 0x01)
+        // Set bit0: 0x05 -> 0x05 already has bit0; clear it -> 0x04.
+        assertEquals("00 00 00 04 00 12 34", Hex.bytes(AsBuilt.applyField(block, flag, 0)))
+        val word = FieldDef("word", byteIndex = 5, mask = 0xFFFF, width = 2)
+        assertEquals("00 00 00 05 00 AB CD", Hex.bytes(AsBuilt.applyField(block, word, 0xABCD)))
+        // Two-bit field keeps neighbours.
+        val two = FieldDef("two", byteIndex = 3, mask = 0x0C)
+        assertEquals("00 00 00 09 00 12 34", Hex.bytes(AsBuilt.applyField(block, two, 2))) // 0x05 | (2<<2)=0x08 -> keep bit0 -> 0x09
+        assertFailsWith<IllegalArgumentException> { AsBuilt.applyField(block, two, 4) } // doesn't fit 2 bits
+    }
 }

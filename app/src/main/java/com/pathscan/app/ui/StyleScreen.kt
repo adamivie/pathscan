@@ -86,6 +86,23 @@ fun StyleScreen(
         }
 
         GlassCard(Modifier.fillMaxWidth()) {
+            Heading("Active mode (advanced)")
+            Text(
+                "Off by default, PathScan only reads and clears codes. Active mode allows bidirectional " +
+                    "writes: editing module configuration, output self-tests and service routines. Writes change how " +
+                    "your vehicle behaves. PathScan backs up the original, changes only the bits you select, and reads " +
+                    "back to confirm, but a wrong value or an interrupted write can still misconfigure a module. " +
+                    "Use verified data, keep the engine off with a healthy battery, and know how to restore the backup.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            Toggle(
+                "Enable active mode",
+                if (behavior.activeMode) "On — bidirectional writes are allowed" else "Off — read-only",
+                behavior.activeMode,
+            ) { v -> onBehaviorChange { it.copy(activeMode = v) } }
+        }
+
+        GlassCard(Modifier.fillMaxWidth()) {
             Heading("Backdrop")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Backdrop.entries.forEach { b ->
