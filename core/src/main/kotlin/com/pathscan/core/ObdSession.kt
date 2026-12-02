@@ -126,10 +126,74 @@ class ObdSession(val elm: ElmLink) {
         return probe.error
     }
 
-    suspend fun query(payload: IntArray, timeoutMs: Long = 5_000, allowClear: Boolean = false): ObdResponse {
+    suspend fun query(
+        payload: IntArray,
+        timeoutMs: Long = 5_000,
+        allowClear: Boolean = false,
+        expectedResponses: Int? = null,
+    ): ObdResponse {
         val p = protocol ?: throw VehicleNotConnectedException("Not connected to the vehicle")
-        val reply = elm.request(payload, timeoutMs, allowClear)
+        val reply = elm.request(payload, timeoutMs, allowClear, expectedResponses)
         return toResponse(reply, p)
+    }
+
+    /** How many ECUs answered "supported" for this mode 01 PID, or null if unknown. */
+    private fun answeringEcus(pid: Int): Int? =
+        supportedPids.values.count { pid in it }.takeIf { it > 0 }
+
+    /** Multi-PID mode 01 requests turned out unsupported by this vehicle; use single requests. */
+    private var multiPidRejected = false
+
+    /**
+     * Reads several mode 01 values. On CAN, up to six PIDs go in one request (allowed by SAE
+     * J1979 for ISO 15765) and the reply is split by each PID's length; anything missing is read
+     * individually. Other buses read one PID per request. Response-count hints are added
+     * whenever the number of answering ECUs is known.
+     */
+    suspend fun readPids(pids: List<Pid>, source: Int? = primaryEcu): Map<Int, Double> {
+        val out = HashMap<Int, Double>()
+        if (protocol?.isCan == true && !multiPidRejected && pids.size > 1) {
+            for (batch in pids.chunked(6)) {
+                val req = intArrayOf(0x01) + batch.map { it.id }.toIntArray()
+                val singleFrame = 1 + batch.sumOf { 1 + it.bytes } <= 7
+                val ecus = batch.mapNotNull { answeringEcus(it.id) }.maxOrNull()
+                val r = query(req, expectedResponses = if (singleFrame) ecus else null)
+                val msgs = if (source != null) r.from(source) else r.messages
+                msgs.firstOrNull { it.data.firstOrNull() == 0x41 }?.let { out += parseMultiPid(it.data, batch) }
+            }
+            val missing = pids.filter { it.id !in out }
+            if (missing.size == pids.size) {
+                multiPidRejected = true
+                elm.log.info("multi-PID requests not answered; using single requests")
+            }
+            for (pid in missing) readPid(pid, source)?.let { out[pid.id] = it }
+            return out
+        }
+        for (pid in pids) readPid(pid, source)?.let { out[pid.id] = it }
+        return out
+    }
+
+    /** Battery voltage with two decimals from an OBDLink (STVR), falling back to ATRV. */
+    suspend fun readVoltagePrecise(): Double? {
+        val st = elm.st("VR2")
+        if (st.ok) st.lines.firstOrNull()?.let { parseVoltage(it) }?.let { return it }
+        return readAdapterVoltage()
+    }
+
+    /** Identification the adapter reports about itself (OBDLink extended info where supported). */
+    suspend fun adapterDetails(): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        suspend fun add(label: String, cmd: suspend () -> ElmReply) {
+            val r = try { cmd() } catch (e: ElmTimeoutException) { return }
+            if (r.ok && r.lines.isNotEmpty()) out += label to r.lines.joinToString("\n")
+        }
+        add("ELM version") { elm.at("I") }
+        add("Device") { elm.st("DI") }
+        add("Firmware") { elm.st("I") }
+        add("Serial number") { elm.st("SN") }
+        add("Power-on resets") { elm.st("DICPO") }
+        add("Extended info") { elm.st("DIX") }
+        return out
     }
 
     private fun toResponse(reply: ElmReply, p: ObdProtocol): ObdResponse {
@@ -248,7 +312,7 @@ class ObdSession(val elm: ElmLink) {
 
     /** Reads one mode 01 parameter from [source] (or any ECU). Null when it does not answer. */
     suspend fun readPid(pid: Pid, source: Int? = primaryEcu): Double? {
-        val r = query(intArrayOf(0x01, pid.id))
+        val r = query(intArrayOf(0x01, pid.id), expectedResponses = answeringEcus(pid.id))
         val msgs = if (source != null) r.from(source) else r.messages
         val msg = msgs.firstOrNull { it.data.size >= 2 + pid.bytes && it.data[0] == 0x41 && it.data[1] == pid.id } ?: return null
         return pid.decode(msg.data.copyOfRange(2, 2 + pid.bytes))
@@ -279,9 +343,23 @@ class ObdSession(val elm: ElmLink) {
         )
         private val continuousMonitors = listOf("Misfire", "Fuel system", "Comprehensive components")
 
-        /** Parses an ATRV answer such as "12.6V". */
+        /** Parses "12.6V" (ATRV) or "12.34" (STVR). */
         fun parseVoltage(text: String): Double? =
-            Regex("([0-9]+(?:\\.[0-9]+)?)\\s*V", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+            Regex("^\\s*([0-9]+(?:\\.[0-9]+)?)\\s*V?\\s*$", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+
+        /** Splits a multi-PID reply "41 0C xx xx 0D xx ..." using each PID's known length. */
+        fun parseMultiPid(data: IntArray, pids: List<Pid>): Map<Int, Double> {
+            val byId = pids.associateBy { it.id }
+            val out = HashMap<Int, Double>()
+            var i = 1
+            while (i < data.size) {
+                val pid = byId[data[i]] ?: break // unknown PID: lengths after it cannot be trusted
+                if (i + 1 + pid.bytes > data.size) break
+                out[pid.id] = pid.decode(data.copyOfRange(i + 1, i + 1 + pid.bytes))
+                i += 1 + pid.bytes
+            }
+            return out
+        }
 
         /** Decodes PID 01 01 bytes A..D per SAE J1979. */
         fun decodeMonitorStatus(source: Int, abcd: IntArray): MonitorStatus {

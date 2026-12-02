@@ -1,0 +1,197 @@
+package com.pathscan.app
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pathscan.app.ScannerController.BatteryPhase
+import com.pathscan.app.dash.GlowButton
+import com.pathscan.app.dash.Level
+import com.pathscan.app.dash.Status
+import com.pathscan.app.dash.StatusPill
+import com.pathscan.app.ui.GlassCard
+import com.pathscan.app.ui.LocalAppStyle
+import com.pathscan.app.ui.Tokens
+import com.pathscan.app.ui.numberStyle
+import com.pathscan.core.J1939
+
+// ------------------------------------------------------------------------------ battery
+
+/** Verdict for one battery reading: level for the pill, word, and a sentence of advice. */
+data class BatteryVerdict(val level: Level, val word: String, val advice: String)
+
+object BatteryRules {
+    fun resting(v: Double) = when {
+        v >= 12.6 -> BatteryVerdict(Level.NORMAL, "FULL", "Fully charged.")
+        v >= 12.4 -> BatteryVerdict(Level.NORMAL, "OK", "About 75% charged.")
+        v >= 12.2 -> BatteryVerdict(Level.WARNING, "LOW", "About half charged. Charge it, then test again.")
+        else -> BatteryVerdict(Level.CRITICAL, "FLAT", "Discharged. Charge it fully and retest before judging the battery.")
+    }
+
+    fun cranking(v: Double) = when {
+        v >= 10.0 -> BatteryVerdict(Level.NORMAL, "GOOD", "Holds voltage well while cranking.")
+        v >= 9.6 -> BatteryVerdict(Level.WARNING, "WEAK", "Borderline under load. Check terminals; the battery may be ageing.")
+        else -> BatteryVerdict(Level.CRITICAL, "FAIL", "Drops too far while cranking: weak battery or poor cable connections.")
+    }
+
+    fun charging(v: Double) = when {
+        v > 14.8 -> BatteryVerdict(Level.CRITICAL, "HIGH", "Overcharging. Have the alternator's regulator checked.")
+        v >= 13.5 -> BatteryVerdict(Level.NORMAL, "GOOD", "Alternator is charging normally.")
+        v >= 13.0 -> BatteryVerdict(Level.WARNING, "LOW", "On the low side. Some cars with smart charging idle here; retest with headlights and blower on.")
+        else -> BatteryVerdict(Level.CRITICAL, "NONE", "Not charging. Check the alternator, its belt and connections.")
+    }
+}
+
+@Composable
+fun BatteryPane(controller: ScannerController, modifier: Modifier) {
+    val state by controller.battery.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    BatteryContent(state, busy == null || busy?.label == "Live data", controller::batteryStep, controller::resetBatteryTest, modifier)
+}
+
+@Composable
+internal fun BatteryContent(
+    state: ScannerController.BatteryState,
+    idle: Boolean,
+    onStep: (BatteryPhase) -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier,
+) {
+    val measuring = state.phase != BatteryPhase.IDLE
+    val canRun = !measuring && idle
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Battery and charging test", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Measured by the adapter at the diagnostic connector, which reads slightly lower than the battery posts. " +
+                    "Do the steps in order.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            Text(
+                state.current?.let { "%.2f V".format(it) } ?: "— V",
+                style = numberStyle().copy(fontSize = 48.sp, color = Tokens.TextPrimary),
+            )
+            if (state.trace.size > 1) VoltageTrace(state.trace)
+        }
+        BatteryStep(
+            "1. Resting voltage", "Engine off for a few minutes, lights off. Measures for 3 seconds.",
+            state.resting?.let { it to BatteryRules.resting(it) },
+            running = state.phase == BatteryPhase.RESTING, enabled = canRun,
+        ) { onStep(BatteryPhase.RESTING) }
+        BatteryStep(
+            "2. Cranking voltage", "Tap Measure, then start the engine within 15 seconds. Keeps the lowest reading.",
+            state.crankMin?.let { it to BatteryRules.cranking(it) },
+            running = state.phase == BatteryPhase.CRANKING, enabled = canRun,
+        ) { onStep(BatteryPhase.CRANKING) }
+        BatteryStep(
+            "3. Charging voltage", "Engine idling. Measures for 5 seconds.",
+            state.charging?.let { it to BatteryRules.charging(it) },
+            running = state.phase == BatteryPhase.CHARGING, enabled = canRun,
+        ) { onStep(BatteryPhase.CHARGING) }
+        OutlinedButton(onClick = onReset, enabled = !measuring) { Text("Start over") }
+    }
+}
+
+@Composable
+private fun BatteryStep(
+    title: String,
+    how: String,
+    result: Pair<Double, BatteryVerdict>?,
+    running: Boolean,
+    enabled: Boolean,
+    onMeasure: () -> Unit,
+) {
+    GlassCard(Modifier.fillMaxWidth(), highlight = result?.second?.level?.takeIf { it != Level.NORMAL }?.let { if (it == Level.WARNING) Tokens.Warning else Tokens.Critical }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(how, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+            }
+            GlowButton(if (running) "Measuring…" else if (result != null) "Again" else "Measure", enabled = enabled, onClick = onMeasure)
+        }
+        if (result != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("%.2f V".format(result.first), style = numberStyle().copy(fontSize = 26.sp, color = Tokens.TextPrimary))
+                StatusPill(Status(result.second.level, result.second.word))
+            }
+            Text(result.second.advice, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun VoltageTrace(trace: List<Pair<Long, Double>>) {
+    val accent = LocalAppStyle.current.accent
+    Canvas(Modifier.fillMaxWidth().height(60.dp)) {
+        val lo = trace.minOf { it.second } - 0.2
+        val hi = trace.maxOf { it.second } + 0.2
+        val t1 = trace.last().first.coerceAtLeast(1)
+        val path = Path()
+        trace.forEachIndexed { i, (t, v) ->
+            val x = t.toFloat() / t1 * size.width
+            val y = (size.height - (v - lo) / (hi - lo) * size.height).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawLine(Tokens.Grid, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1f)
+        drawPath(path, accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+    }
+}
+
+// ------------------------------------------------------------------------------ J1939
+
+@Composable
+fun HeavyDutyPane(controller: ScannerController, modifier: Modifier) {
+    val results by controller.j1939.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Heavy-duty (SAE J1939)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "For trucks, buses, RVs and equipment that use J1939. Listens for the active-fault messages (DM1) " +
+                    "that controllers broadcast on their own; nothing is sent. Most trucks use a 9-pin round connector, " +
+                    "which needs a 9-pin to OBD adapter cable.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            GlowButton("Listen for faults (10 s)", enabled = busy == null || busy?.label == "Live data", onClick = { controller.listenJ1939() })
+        }
+        results?.let { list ->
+            if (list.isEmpty()) Text("No fault messages heard.", style = MaterialTheme.typography.bodyMedium)
+            list.forEach { d ->
+                GlassCard(Modifier.fillMaxWidth(), highlight = if (d.faults.isNotEmpty()) Tokens.Warning else null) {
+                    Text(J1939.sourceName(d.source).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (d.lampsOn.isEmpty()) "No warning lamps requested" else "Lamps on: " + d.lampsOn.joinToString { it.label },
+                        style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                    )
+                    if (d.faults.isEmpty()) Text("No active faults")
+                    d.faults.forEach { f ->
+                        Column(Modifier.padding(vertical = 4.dp)) {
+                            Text(f.code, fontWeight = FontWeight.Bold)
+                            Text("${f.fmiText} · seen ${f.occurrences} time(s)", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

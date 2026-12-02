@@ -102,14 +102,25 @@ class ElmLink(
     }
 
     /** Sends a diagnostic request to the vehicle. Refused by [CommandPolicy] unless read-only. */
-    suspend fun request(payload: IntArray, timeoutMs: Long = 5_000, allowClear: Boolean = false): ElmReply {
+    /**
+     * [expectedResponses] (1-15) is appended as the ELM327 response-count hint: the adapter
+     * returns as soon as that many replies arrived instead of waiting out its timeout, which
+     * roughly halves the time per live-data request when the answering ECUs are known.
+     */
+    suspend fun request(
+        payload: IntArray,
+        timeoutMs: Long = 5_000,
+        allowClear: Boolean = false,
+        expectedResponses: Int? = null,
+    ): ElmReply {
         try {
             CommandPolicy.checkRequest(payload, allowClear)
         } catch (v: CommandPolicy.Violation) {
             log.error(v.message ?: "refused")
             throw v
         }
-        return exchange(Hex.bytes(payload, separator = ""), timeoutMs)
+        val hint = expectedResponses?.takeIf { it in 1..15 }?.let { "%X".format(it) } ?: ""
+        return exchange(Hex.bytes(payload, separator = "") + hint, timeoutMs)
     }
 
     /**

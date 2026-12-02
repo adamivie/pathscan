@@ -157,6 +157,7 @@ class DecodingTest {
     fun `adapter voltage parsing`() {
         assertEquals(12.6, ObdSession.parseVoltage("12.6V"))
         assertEquals(14.15, ObdSession.parseVoltage("14.15 V"))
+        assertEquals(12.34, ObdSession.parseVoltage("12.34")) // STVR
         assertNull(ObdSession.parseVoltage("?"))
     }
 
@@ -219,5 +220,31 @@ class DecodingTest {
         assertEquals(listOf(0L, 0L, 1200L, 0L), e.changedAt.toList())
         assertTrue(m.snapshot().any { it.id == 0x18DAF110 })
         assertEquals(1, m.badLines)
+    }
+
+    @Test
+    fun `multi-PID reply is split by PID length`() {
+        val pids = listOf(0x0C, 0x0D, 0x05).map { Pids.get(it)!! }
+        val v = ObdSession.parseMultiPid(Hex.parse("41 0C 0B B8 0D 32 05 7B"), pids)
+        assertEquals(mapOf(0x0C to 750.0, 0x0D to 50.0, 0x05 to 83.0), v)
+        // An unexpected PID stops parsing rather than misreading the rest.
+        assertEquals(mapOf(0x0C to 750.0), ObdSession.parseMultiPid(Hex.parse("41 0C 0B B8 99 01 05 7B"), pids))
+    }
+
+    @Test
+    fun `J1939 DM1 line and fault decoding`() {
+        val m = J1939.parseLine("6 0FECA 00 44 FF 64 00 03 01 FF FF")!!
+        assertEquals(J1939.PGN_DM1, m.pgn)
+        assertEquals(0x00, m.source)
+        val dm1 = J1939.parseDm1(m.source, m.data)!!
+        assertEquals(setOf(J1939.Lamp.MIL, J1939.Lamp.AMBER_WARNING), dm1.lampsOn)
+        val f = dm1.faults.single()
+        assertEquals(100, f.spn)
+        assertEquals(3, f.fmi)
+        assertEquals(1, f.occurrences)
+        assertEquals("voltage above normal or shorted to high source", f.fmiText)
+        // "No active faults" placeholder.
+        assertTrue(J1939.parseDm1(0, Hex.parse("00 FF 00 00 00 00 FF FF"))!!.faults.isEmpty())
+        assertNull(J1939.parseLine("7E8 03 41 05 80"))
     }
 }

@@ -39,8 +39,10 @@ object CommandPolicy {
      * allowed in receive-only mode: STCMM 0 is the only CAN monitor mode accepted (no ACKs).
      */
     private val stAllowed = listOf(
-        Regex("I"), Regex("DI"), Regex("SN"),
-        Regex("P(31|33|51|53)"), Regex("PO"), Regex("PC"), Regex("PRS?"),
+        Regex("I"), Regex("DI"), Regex("DIX"), Regex("DICPO"), Regex("SN"),
+        Regex("VR[0-3]?"),
+        Regex("P(31|33|42|51|53|61|63)"), Regex("PO"), Regex("PC"), Regex("PRS?"),
+        Regex("FPGA[0-9A-F]{1,6}"), Regex("FPGC"),
         Regex("CMM0"),
         Regex("FAC"), Regex("FPC"), Regex("FBC"),
         Regex("FPA[0-9A-F]{1,10},[0-9A-F]{1,10}"), Regex("FBA[0-9A-F]{1,10},[0-9A-F]{1,10}"),

@@ -4,6 +4,7 @@ package com.pathscan.core
 enum class CanBus(val label: String, val pins: String, val rawPreset: Int, val isoTpPreset: Int) {
     HS("High-speed CAN", "pins 6 and 14", rawPreset = 31, isoTpPreset = 33),
     MS("Ford medium-speed CAN", "pins 3 and 11", rawPreset = 51, isoTpPreset = 53),
+    SW("GM single-wire CAN", "pin 1", rawPreset = 61, isoTpPreset = 63),
 }
 
 /**

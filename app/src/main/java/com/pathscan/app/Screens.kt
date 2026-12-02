@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -197,9 +198,18 @@ fun ConnectScreen(
         when (connection) {
             is ScannerController.Connection.Connected -> {
                 Section("Adapter") {
+                    val details by controller.adapterDetails.collectAsStateWithLifecycle()
                     Text(connection.deviceName)
                     Text(connection.adapter.deviceDescription ?: connection.adapter.elmVersion)
                     connection.adapter.batteryVoltage?.let { Text("Battery: $it") }
+                    if (details.isEmpty()) {
+                        TextButton(onClick = { controller.loadAdapterDetails() }) { Text("Show adapter details") }
+                    } else {
+                        details.forEach { (k, v) ->
+                            Text(k, style = MaterialTheme.typography.labelMedium, color = Tokens.TextSecondary)
+                            Text(v, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                        }
+                    }
                 }
                 Section("Vehicle") {
                     if (connection.protocol != null) {
@@ -379,14 +389,20 @@ private fun CodeSection(title: String, codes: Map<Int, List<Dtc>>, controller: S
 
 @Composable
 fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
-    var mode by rememberSaveable { mutableStateOf(0) }
+    var mode by rememberSaveable { mutableIntStateOf(0) }
     NeedsVehicle(connection, modifier) {
         Column(modifier) {
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Module scan") })
-                FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("CAN monitor") })
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Modules", "CAN monitor", "Battery", "Heavy-duty").forEachIndexed { i, label ->
+                    FilterChip(selected = mode == i, onClick = { mode = i }, label = { Text(label) })
+                }
             }
-            if (mode == 0) ModuleScanPane(controller, Modifier.weight(1f)) else CanMonitorScreen(controller, Modifier.weight(1f))
+            when (mode) {
+                0 -> ModuleScanPane(controller, Modifier.weight(1f))
+                1 -> CanMonitorScreen(controller, Modifier.weight(1f))
+                2 -> BatteryPane(controller, Modifier.weight(1f))
+                else -> HeavyDutyPane(controller, Modifier.weight(1f))
+            }
         }
     }
 }
@@ -400,6 +416,7 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
         var includeCan by rememberSaveable { mutableStateOf(true) }
         var includeKLine by rememberSaveable { mutableStateOf(false) }
         var includeMsCan by rememberSaveable { mutableStateOf(false) }
+        var includeSwCan by rememberSaveable { mutableStateOf(false) }
         var full by rememberSaveable { mutableStateOf(false) }
         var slowInit by rememberSaveable { mutableStateOf(false) }
         var clearTarget by remember { mutableStateOf<ModuleScanner.Module?>(null) }
@@ -417,6 +434,7 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                 )
                 CheckRow("CAN bus modules (recommended, ~1 min)", includeCan) { includeCan = it }
                 CheckRow("Ford medium-speed CAN modules (pins 3/11, OBDLink MX+/EX)", includeMsCan) { includeMsCan = it }
+                CheckRow("GM single-wire CAN modules (pin 1, experimental)", includeSwCan) { includeSwCan = it }
                 CheckRow("K-line modules", includeKLine) { includeKLine = it }
                 if (includeKLine) {
                     Text(
@@ -429,8 +447,8 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { controller.scanModules(includeCan, includeKLine, full, slowInit, includeMsCan) },
-                        enabled = busy == null && (includeCan || includeKLine || includeMsCan),
+                        onClick = { controller.scanModules(includeCan, includeKLine, full, slowInit, includeMsCan, includeSwCan) },
+                        enabled = busy == null && (includeCan || includeKLine || includeMsCan || includeSwCan),
                     ) { Text("Scan modules") }
                     OutlinedButton(onClick = { shareText(context, "pathscan-report", controller.reportText()) }, enabled = state.scannedAt != null) { Text("Share") }
                 }

@@ -128,8 +128,11 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
                 if (lines !== HANG) answer(raw, lines)
             }
             cmd.startsWith("ST") -> answer(raw, handleSt(cmd.removePrefix("ST")))
-            cmd.all { it.isLetterOrDigit() } && cmd.length % 2 == 0 && cmd.all { it in "0123456789ABCDEF" } ->
-                answer(raw, handleRequest(Hex.parse(cmd)))
+            cmd.all { it in "0123456789ABCDEF" } -> {
+                // An odd trailing digit is the ELM327 response-count hint.
+                val bytes = if (cmd.length % 2 == 1) cmd.dropLast(1) else cmd
+                answer(raw, handleRequest(Hex.parse(bytes)))
+            }
             else -> answer(raw, listOf("?"))
         }
     }
@@ -200,6 +203,25 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
     }
 
     private fun handleRequest(req: IntArray): List<String> {
+        if (req.size > 2 && req[0] == 0x01 && (header == null && canHeader == null)) {
+            // Multi-PID mode 01: combine the single answers per ECU, as real ECUs do.
+            val parts = req.drop(1).flatMap { pid -> vehicle.functional(intArrayOf(0x01, pid)) }
+            if (parts.isEmpty()) return handleSingle(intArrayOf(0x01, 0xFF))
+            val bySource = parts.groupBy({ it.first }, { it.second.drop(1) })
+            return handleSingleAnswers(bySource.map { (src, chunks) -> src to (intArrayOf(0x41) + chunks.flatten().toIntArray()) })
+        }
+        return handleSingle(req)
+    }
+
+    private fun handleSingleAnswers(answers: List<Pair<Int, IntArray>>): List<String> {
+        val p = if (protocol == '0') vehicle.protocol else protocol
+        return when (p) {
+            '6' -> answers.flatMap { (id, data) -> isoTpFrames(id, data) }
+            else -> answers.map { (src, data) -> if (p == '3') iso9141Frame(src, data) else kwpFrame(src, data) }
+        }
+    }
+
+    private fun handleSingle(req: IntArray): List<String> {
         val p = if (protocol == '0') vehicle.protocol else protocol
         if (protocol == '0') detected = vehicle.protocol
         return when (p) {
@@ -343,6 +365,9 @@ class CanVehicle(private val vin: String = "1N6AD0EV9AC123456") : FakeElm.Vehicl
         return when (r) {
             listOf(0x01, 0x00) -> listOf(0x7E8 to intArrayOf(0x41, 0x00, 0xBE, 0x1F, 0xB8, 0x10))
             listOf(0x01, 0x01) -> listOf(0x7E8 to intArrayOf(0x41, 0x01, 0x81, 0x07, 0x65, 0x00))
+            listOf(0x01, 0x0C) -> listOf(0x7E8 to intArrayOf(0x41, 0x0C, 0x0B, 0xB8))
+            listOf(0x01, 0x0D) -> listOf(0x7E8 to intArrayOf(0x41, 0x0D, 0x32))
+            listOf(0x01, 0x05) -> listOf(0x7E8 to intArrayOf(0x41, 0x05, 0x7B))
             listOf(0x03) -> listOf(0x7E8 to intArrayOf(0x43, 0x01, 0x00, 0x11))
             listOf(0x07) -> listOf(0x7E8 to intArrayOf(0x47, 0x00))
             listOf(0x0A) -> listOf(0x7E8 to intArrayOf(0x4A, 0x01, 0x00, 0x11))

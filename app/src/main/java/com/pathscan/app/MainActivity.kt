@@ -98,7 +98,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val title: String, val icon: ImageVector) {
     CONNECT("Connect", Icons.Filled.Home),
     ENGINE("Engine", Icons.Filled.Build),
-    MODULES("Modules", Icons.Filled.Search),
+    MODULES("Tools", Icons.Filled.Search),
     DASH("Dash", Icons.Filled.PlayArrow),
     LOG("Log", Icons.AutoMirrored.Filled.List),
 }

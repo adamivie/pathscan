@@ -1,6 +1,8 @@
 package com.pathscan.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,12 +59,20 @@ fun CanMonitorScreen(controller: ScannerController, modifier: Modifier) {
                     "transmit anything while monitoring. Tap Mark, then press a button or turn a knob, and watch which bytes change.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CanBus.entries.forEach { b ->
                     FilterChip(
                         selected = bus == b, enabled = !state.running,
                         onClick = { bus = b },
-                        label = { Text(if (b == CanBus.HS) "High-speed (6/14)" else "Ford MS-CAN (3/11)") },
+                        label = {
+                            Text(
+                                when (b) {
+                                    CanBus.HS -> "High-speed (6/14)"
+                                    CanBus.MS -> "Ford MS-CAN (3/11)"
+                                    CanBus.SW -> "GM single-wire (1)"
+                                },
+                            )
+                        },
                     )
                 }
             }
