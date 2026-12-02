@@ -935,6 +935,107 @@ class ScannerController(private val context: Context, private val settings: Sett
         else say(report.summary)
     }
 
+    // ------------------------------------------------------------------ live module read-out (HVAC) and PATS status
+
+    /** One decoded value for a live/status read-out: the field name, its formatted value, a note. */
+    data class ReadField(val name: String, val value: String, val notes: String? = null)
+
+    data class LiveRead(
+        val running: Boolean = false,
+        val moduleLabel: String? = null,
+        val title: String = "",
+        val fields: List<ReadField> = emptyList(),
+        val updatedAt: Long = 0,
+    )
+
+    data class PatsState(
+        val reading: Boolean = false,
+        val moduleLabel: String? = null,
+        val fields: List<ReadField> = emptyList(),
+        val readAt: LocalDateTime? = null,
+        val message: String? = null,
+    )
+
+    private val _hvac = MutableStateFlow(LiveRead(title = "Climate / HVAC"))
+    val hvac: StateFlow<LiveRead> = _hvac.asStateFlow()
+
+    private val _pats = MutableStateFlow(PatsState())
+    val pats: StateFlow<PatsState> = _pats.asStateFlow()
+
+    /** Formats one field's raw value using its definition (label map, else scaled value + unit). */
+    private fun decodeReadFields(
+        def: com.pathscan.core.AsBuiltDefinition,
+        module: ModuleScanner.Module,
+        raw: Map<Int, IntArray>,
+        roles: Set<String>,
+    ): List<ReadField> = def.fieldsWithRole(module, roles).mapNotNull { (block, field) ->
+        val bytes = raw[block.did] ?: return@mapNotNull null
+        val v = com.pathscan.core.AsBuilt.extract(bytes, field) ?: return@mapNotNull null
+        val text = when {
+            field.values[v] != null -> field.values[v]!!
+            field.scale != 1.0 || field.unit != null -> {
+                val scaled = v * field.scale
+                val num = if (scaled == Math.floor(scaled)) "%,.0f".format(scaled) else "%,.1f".format(scaled)
+                num + (field.unit?.let { " $it" } ?: "")
+            }
+            else -> v.toString()
+        }
+        ReadField(field.name, text, field.notes)
+    }
+
+    private val hvacRoles = setOf("hvac", "climate")
+    private val patsRoles = setOf("pats", "pats_keys", "pats_status", "immobilizer")
+
+    /**
+     * Streams the climate module's live values. Definition-driven: it reads the fields the imported
+     * definition marks with role "hvac"/"climate" on whichever scanned module carries them, with
+     * UDS 0x22 only (read-only; no unlock, no writes). Keeps the module session open and re-reads
+     * a few times a second until stopped.
+     */
+    fun startHvac() = runOp("HVAC live") { _, sc ->
+        val def = definition ?: run { say("Import a definition that marks HVAC fields first"); return@runOp }
+        val module = def.modulesWithRole(_modules.value.modules, hvacRoles).firstOrNull()
+            ?: run { say("No scanned module has HVAC fields in the loaded definition. Scan modules first, then import a definition that marks the climate module's live values."); return@runOp }
+        val dids = def.fieldsWithRole(module, hvacRoles).map { it.first.did }.distinct()
+        _hvac.update { LiveRead(running = true, moduleLabel = module.label, title = "Climate / HVAC") }
+        try {
+            sc.pollLive(module, dids, intervalMs = 500) { raw ->
+                val fields = decodeReadFields(def, module, raw, hvacRoles)
+                _hvac.update { it.copy(fields = fields, updatedAt = System.currentTimeMillis()) }
+            }
+        } finally {
+            _hvac.update { it.copy(running = false) }
+        }
+    }
+
+    fun stopHvac() = cancel()
+
+    /**
+     * Reads the immobilizer/PATS status once: how many keys are programmed and the system state, as
+     * the imported definition marks them (role "pats"/"pats_keys"/"pats_status"/"immobilizer").
+     * Read-only (UDS 0x22). PathScan does not program keys or defeat the immobilizer; this only
+     * reports what the module already stores.
+     */
+    fun readPats() = runOp("Reading PATS status") { _, sc ->
+        val def = definition ?: run { say("Import a definition that marks PATS fields first"); return@runOp }
+        val module = def.modulesWithRole(_modules.value.modules, patsRoles).firstOrNull()
+            ?: run { say("No scanned module has PATS fields in the loaded definition. Scan modules first, then import a definition that marks the PATS/immobilizer status fields."); return@runOp }
+        val dids = def.fieldsWithRole(module, patsRoles).map { it.first.did }.distinct()
+        _pats.update { it.copy(reading = true, moduleLabel = module.label, message = null) }
+        val fields: List<ReadField>
+        try {
+            val raw = sc.readOnce(module, dids)
+            fields = decodeReadFields(def, module, raw, patsRoles)
+        } finally {
+            _pats.update { it.copy(reading = false) }
+        }
+        _pats.value = PatsState(
+            reading = false, moduleLabel = module.label, fields = fields, readAt = LocalDateTime.now(),
+            message = if (fields.isEmpty()) "No PATS fields answered on ${module.label}." else null,
+        )
+        say(if (fields.isEmpty()) "PATS: no fields answered" else "PATS status read from ${module.label}")
+    }
+
     // ------------------------------------------------------------------ adapter details
 
     private val _adapterDetails = MutableStateFlow<List<Pair<String, String>>>(emptyList())
