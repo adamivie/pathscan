@@ -169,7 +169,7 @@ internal fun HudCanvas(live: LiveState, modifier: Modifier) {
 
         // RPM arc with digital speed in the middle.
         val c = Offset(w / 2, h * 0.43f)
-        val r = u * 0.3f
+        val r = u * 0.27f
         val start = 160f
         val total = 220f
         val rpmF = max(((rpm - rpmSpec.min) / (rpmSpec.max - rpmSpec.min)).toFloat().coerceIn(0f, 1f), sweep)
@@ -212,18 +212,18 @@ internal fun HudCanvas(live: LiveState, modifier: Modifier) {
         )
 
         // Tapes.
-        val tapeH = h * 0.5f
-        val tapeTop = h * 0.18f
+        val tapeH = h * 0.46f
+        val tapeTop = h * 0.22f
         drawTape(
             m, num, accent, glow,
-            left = w * 0.04f, top = tapeTop, width = u * 0.16f, height = tapeH,
+            left = w * 0.04f, top = tapeTop, width = u * 0.14f, height = tapeH,
             value = spd, span = if (imperial) 50.0 else 80.0, step = 10.0,
             title = "SPD", unit = speedMetric.unit(imperial), alignRight = false, valid = live.values.containsKey(Cockpit.SPEED),
         )
         val ect = coolMetric.display(coolant.toDouble(), imperial)
         drawTape(
             m, num, coolTapeColor(coolSpec, coolant.toDouble(), accent), glow,
-            left = w * 0.96f - u * 0.16f, top = tapeTop, width = u * 0.16f, height = tapeH,
+            left = w * 0.96f - u * 0.14f, top = tapeTop, width = u * 0.14f, height = tapeH,
             value = ect, span = if (imperial) 60.0 else 35.0, step = if (imperial) 10.0 else 5.0,
             title = "ECT", unit = coolMetric.unit(imperial), alignRight = true, valid = live.values.containsKey(Cockpit.COOLANT),
         )
@@ -256,7 +256,7 @@ internal fun HudCanvas(live: LiveState, modifier: Modifier) {
         }
 
         // Status line: live dot, clock, check-engine.
-        val topY = h * 0.1f
+        val topY = h * 0.135f
         val liveCol = if (live.running) accent else Tokens.TextMuted
         drawCircle(liveCol, u * 0.008f, Offset(w * 0.06f, topY))
         drawText(m.measure(if (live.running) "LIVE" else "STANDBY", TextStyle(fontSize = (u * 0.026f).toSp(), color = liveCol, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)), topLeft = Offset(w * 0.06f + u * 0.02f, topY - u * 0.018f))
@@ -349,7 +349,8 @@ private fun DrawScope.drawTape(
             val len = if (major) width * 0.22f else width * 0.12f
             val x0 = if (alignRight) left + 6f else left + width - 6f - len
             drawLine(Color.White.copy(alpha = if (major) 0.7f else 0.35f), Offset(x0, y), Offset(x0 + len, y), strokeWidth = if (major) 2f else 1f)
-            if (major) {
+            // Labels under the pointer box would peek out around it; skip them.
+            if (major && abs(y - cy) > height * 0.1f) {
                 val l = m.measure("%.0f".format(t), small)
                 val tx = if (alignRight) left + len + 12f else left + width - len - 12f - l.size.width
                 drawText(l, topLeft = Offset(tx, y - l.size.height / 2f))

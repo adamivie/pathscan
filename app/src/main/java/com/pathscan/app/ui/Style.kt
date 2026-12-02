@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -279,7 +280,9 @@ fun GlassCard(
                 shape,
             ),
     ) {
-        Column(Modifier.padding(padding), content = content)
+        CompositionLocalProvider(LocalContentColor provides Tokens.TextPrimary) {
+            Column(Modifier.padding(padding), content = content)
+        }
     }
 }
 

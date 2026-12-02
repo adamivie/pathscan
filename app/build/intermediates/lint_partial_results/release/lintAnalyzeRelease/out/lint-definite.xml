@@ -2,32 +2,6 @@
 <incidents format="6" by="lint 8.12.0" type="incidents">
 
     <incident
-        id="ModifierParameter"
-        severity="warning"
-        message="Optional Modifier parameter should have a default value of `Modifier`">
-        <fix-replace
-            description="Change default value to Modifier"
-            robot="true"
-            independent="true"
-            oldString="Modifier.fillMaxSize()"
-            replacement="Modifier"
-            priority="0">
-            <range
-                file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/ui/Style.kt"
-                startOffset="11691"
-                endOffset="11734"/>
-        </fix-replace>
-        <location
-            file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/ui/Style.kt"
-            line="289"
-            column="34"
-            startOffset="11691"
-            endLine="289"
-            endColumn="42"
-            endOffset="11699"/>
-    </incident>
-
-    <incident
         id="AutoboxingStateCreation"
         severity="informational"
         message="Prefer `mutableIntStateOf` instead of `mutableStateOf`">

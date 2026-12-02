@@ -59,6 +59,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pathscan.app.ui.AppStyle
@@ -105,7 +106,11 @@ class GaugeData(
     }
 }
 
-fun fmt(v: Double, decimals: Int): String = if (decimals == 0) "%.0f".format(v) else "%.${decimals}f".format(v)
+fun fmt(v: Double, decimals: Int): String {
+    val s = if (decimals == 0) "%.0f".format(v) else "%.${decimals}f".format(v)
+    // Avoid "-0" / "-0.00" for values that round to zero.
+    return if (s.startsWith("-") && s.drop(1).all { it == '0' || it == '.' || it == ',' }) s.drop(1) else s
+}
 
 fun levelColor(level: Level, accent: Color): Color = when (level) {
     Level.NORMAL -> accent
@@ -354,7 +359,7 @@ fun DialGauge(d: GaugeData, sweepToken: Long, modifier: Modifier = Modifier) {
             textCentered(m, d.text(d.value), Offset(c.x, c.y + r * 0.42f), valueStyle)
             val sub = buildString {
                 append(d.label)
-                if (d.unit.isNotBlank()) append("  ").append(d.unit)
+                if (d.unit.isNotBlank() && !d.unit.equals(d.label, ignoreCase = true)) append("  ").append(d.unit)
                 if (scaleDiv > 1) append("  ×1000")
             }
             textCentered(m, sub, Offset(c.x, c.y + r * 0.66f), TextStyle(fontSize = (r * 0.1f).toSpUnit(this), color = Tokens.TextSecondary, fontWeight = FontWeight.SemiBold))
@@ -499,7 +504,7 @@ fun DigitalGauge(d: GaugeData, wide: Boolean, modifier: Modifier = Modifier) {
             val lo = recent.values.min().toDouble()
             val hi = recent.values.max().toDouble()
             Text(
-                "1 min  ·  min ${fmt(d.disp(lo), d.decimals)}  ·  max ${fmt(d.disp(hi), d.decimals)}",
+                "min ${fmt(d.disp(lo), d.decimals)}  ·  max ${fmt(d.disp(hi), d.decimals)}",
                 style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
             )
         }
@@ -668,29 +673,37 @@ fun LampGauge(d: GaugeData, modifier: Modifier = Modifier) {
         d.metric.isLamp && active -> Tokens.Warning
         else -> zoneColor(status.level)
     }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(34.dp)) {
-            val r = size.minDimension / 2
-            if (active) {
-                drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.55f * pulse * (0.4f + style.glow)), Color.Transparent), radius = r * 1.0f), r)
-                drawCircle(Brush.radialGradient(listOf(lerp(color, Color.White, 0.45f), color), radius = r * 0.45f), r * 0.42f)
-            } else {
-                drawCircle(Color.White.copy(alpha = 0.06f), r * 0.42f)
-                drawCircle(color.copy(alpha = if (status == null) 0.3f else 0.55f), r * 0.42f, style = Stroke(2f))
+    val detail = when {
+        d.unsupported -> "Not reported"
+        status == null -> "Waiting for data"
+        d.metric.isLamp -> if (active) "On" else "Off"
+        else -> "${d.text(d.value)} ${d.unit}".trim()
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(30.dp)) {
+                val r = size.minDimension / 2
+                if (active) {
+                    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.55f * pulse * (0.4f + style.glow)), Color.Transparent), radius = r), r)
+                    drawCircle(Brush.radialGradient(listOf(lerp(color, Color.White, 0.45f), color), radius = r * 0.45f), r * 0.42f)
+                } else {
+                    drawCircle(Color.White.copy(alpha = 0.06f), r * 0.42f)
+                    drawCircle(color.copy(alpha = if (status == null) 0.3f else 0.55f), r * 0.42f, style = Stroke(2f))
+                }
             }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                d.label, style = MaterialTheme.typography.labelLarge, color = Tokens.TextPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
         }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(d.label, style = MaterialTheme.typography.labelLarge, color = Tokens.TextPrimary)
-            val detail = when {
-                d.unsupported -> "Not reported by this vehicle"
-                status == null -> "Waiting for data"
-                d.metric.isLamp -> if (active) "On" else "Off"
-                else -> "${d.text(d.value)} ${d.unit}".trim()
-            }
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                detail, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            if (status != null) StatusPill(status, pulse)
         }
-        if (status != null) StatusPill(status, pulse)
     }
 }
 

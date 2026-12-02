@@ -7,10 +7,10 @@
                             file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/MainActivity.kt"
                             line="222"
                             column="69"
-                            startOffset="9882"
+                            startOffset="9906"
                             endLine="222"
                             endColumn="111"
-                            endOffset="9924"/>
+                            endOffset="9948"/>
                     </map>
             </map>
     </map>

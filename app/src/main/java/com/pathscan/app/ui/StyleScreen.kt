@@ -90,7 +90,8 @@ fun StyleScreen(style: AppStyle, onChange: ((AppStyle) -> AppStyle) -> Unit, mod
                     val selected = style.accentArgb == p.argb
                     Box(
                         Modifier.size(40.dp).clip(CircleShape)
-                            .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.5f), c), radius = 60f))
+                            .background(c)
+                            .background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent, Color.Black.copy(alpha = 0.25f))))
                             .border(if (selected) 3.dp else 1.dp, if (selected) Color.White else Color.White.copy(alpha = 0.2f), CircleShape)
                             .clickable { onChange { it.copy(accentArgb = p.argb) } },
                     )

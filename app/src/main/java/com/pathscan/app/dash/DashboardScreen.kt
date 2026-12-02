@@ -56,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -393,7 +394,7 @@ private fun WidgetEditor(
     var type by remember { mutableStateOf(initial?.type ?: WidgetType.RING) }
     var wide by remember { mutableStateOf(initial?.wide ?: false) }
     var gradient by remember { mutableStateOf(initial?.gradient) }
-    var window by remember { mutableStateOf(initial?.windowSec ?: 60) }
+    var window by remember { mutableIntStateOf(initial?.windowSec ?: 60) }
     var label by remember { mutableStateOf(initial?.label ?: "") }
     val base = initial ?: WidgetSpec.forMetric(firstMetric, type)
 

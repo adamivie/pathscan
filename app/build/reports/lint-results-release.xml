@@ -2,22 +2,6 @@
 <issues format="6" by="lint 8.12.0">
 
     <issue
-        id="ModifierParameter"
-        severity="Warning"
-        message="Optional Modifier parameter should have a default value of `Modifier`"
-        category="Correctness"
-        priority="3"
-        summary="Guidelines for Modifier parameters in a Composable function"
-        explanation="The first (or only) Modifier parameter in a Composable function should follow the following rules:&#xA;- Be named `modifier`&#xA;- Have a type of `Modifier`&#xA;- Either have no default value, or have a default value of `Modifier`&#xA;- If optional, be the first optional parameter in the parameter list"
-        errorLine1="fun AppBackdrop(style: AppStyle, modifier: Modifier = Modifier.fillMaxSize()) {"
-        errorLine2="                                 ~~~~~~~~">
-        <location
-            file="/home/user/pathscan/app/src/main/java/com/pathscan/app/ui/Style.kt"
-            line="289"
-            column="34"/>
-    </issue>
-
-    <issue
         id="AutoboxingStateCreation"
         severity="Hint"
         message="Prefer `mutableIntStateOf` instead of `mutableStateOf`"
