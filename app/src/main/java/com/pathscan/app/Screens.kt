@@ -469,6 +469,16 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                         Text("Nissan diagnostic session: accepted", style = MaterialTheme.typography.bodySmall)
                     }
                     m.identification?.let { Text("Identification: $it", style = MaterialTheme.typography.bodySmall) }
+                    m.config?.identity?.takeIf { it.isNotEmpty() }?.let { cfg ->
+                        HorizontalDivider()
+                        Text("Configuration", style = MaterialTheme.typography.labelLarge, color = Tokens.TextSecondary)
+                        cfg.forEach { v ->
+                            Row {
+                                Text(v.name, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary, modifier = Modifier.width(132.dp))
+                                Text(v.decoded, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                            }
+                        }
+                    }
                     Text(m.dtcNote, style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider()
                     var showAll by remember(m.label) { mutableStateOf(false) }

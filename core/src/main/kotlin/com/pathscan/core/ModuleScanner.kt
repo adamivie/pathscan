@@ -50,6 +50,8 @@ class ModuleScanner(private val obd: ObdSession) {
         val make: String? = null,
         /** Which CAN bus the module was found on (CAN modules only). */
         val canBus: CanBus = CanBus.HS,
+        /** Standardized identity data read from this module (UDS 0x22), decoded. */
+        val config: VehicleConfig? = null,
     ) {
         val label: String
             get() = when (bus) {
@@ -213,7 +215,8 @@ class ModuleScanner(private val obd: ObdSession) {
         val session = openNissanSession(send)
         val ident = kwpIdentification(send)
         val (dtcs, note, service) = readModuleDtcs(send)
-        return Module(Bus.KLINE, address, null, method, ident, dtcs, note, service, t.lines, session, make)
+        val config = readConfig(send)
+        return Module(Bus.KLINE, address, null, method, ident, dtcs, note, service, t.lines, session, make, config = config)
     }
 
     private suspend fun klineRequest(
@@ -315,8 +318,9 @@ class ModuleScanner(private val obd: ObdSession) {
         val session = openNissanSession(send)
         val ident = kwpIdentification(send)
         val (dtcs, note, service) = readModuleDtcs(send)
+        val config = readConfig(send)
         if (session) send(DEFAULT_SESSION) // hand the module back to its normal state
-        return Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service, t.lines, session, make)
+        return Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service, t.lines, session, make, config = config)
     }
 
     /** HS-CAN uses the standard ELM protocol 6; Ford MS-CAN needs the OBDLink preset 53. */
@@ -441,6 +445,25 @@ class ModuleScanner(private val obd: ObdSession) {
         } else {
             Hex.bytes(body.toIntArray())
         }
+    }
+
+    /**
+     * Reads the standardized identity identifiers (UDS 0x22) a module exposes, decoded. Only
+     * identifiers the module answers positively (0x62) are kept; a "security denied" or
+     * "request out of range" negative response just means that field is absent.
+     */
+    private suspend fun readConfig(send: suspend (IntArray) -> List<IntArray>): VehicleConfig {
+        val decoded = ArrayList<DidValue>()
+        for (spec in ConfigDids.identity) {
+            val hi = spec.did shr 8
+            val lo = spec.did and 0xFF
+            val resp = send(intArrayOf(0x22, hi, lo)).firstOrNull {
+                it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo
+            } ?: continue
+            val value = ConfigDids.decode(spec.did, resp.drop(3).toIntArray())
+            if (value.decoded.isNotBlank()) decoded += value
+        }
+        return VehicleConfig(decoded, emptyMap())
     }
 
     /**
