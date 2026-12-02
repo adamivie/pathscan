@@ -13,7 +13,9 @@ import com.pathscan.core.DtcDatabase
 import com.pathscan.core.ElmLink
 import com.pathscan.core.ElmTimeoutException
 import com.pathscan.core.FreezeFrame
-import com.pathscan.core.LiveValue
+import com.pathscan.app.dash.LiveState
+import com.pathscan.app.dash.Metrics
+import com.pathscan.app.dash.SeriesBuffer
 import com.pathscan.core.ModuleScanner
 import com.pathscan.core.MonitorStatus
 import com.pathscan.core.ObdProtocol
@@ -90,11 +92,13 @@ class ScannerController(private val context: Context) {
     private val _modules = MutableStateFlow(ModuleState())
     val modules: StateFlow<ModuleState> = _modules.asStateFlow()
 
-    private val _live = MutableStateFlow<List<LiveValue>>(emptyList())
-    val live: StateFlow<List<LiveValue>> = _live.asStateFlow()
+    private val _live = MutableStateFlow(LiveState())
+    val live: StateFlow<LiveState> = _live.asStateFlow()
 
-    private val _liveRunning = MutableStateFlow(false)
-    val liveRunning: StateFlow<Boolean> = _liveRunning.asStateFlow()
+    /** Metric keys the visible dashboard page shows; only these are polled. */
+    val liveKeys = MutableStateFlow<Set<Int>>(emptySet())
+
+    private val buffers = HashMap<Int, SeriesBuffer>()
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
@@ -165,7 +169,7 @@ class ScannerController(private val context: Context) {
     }
 
     private fun teardown() {
-        _liveRunning.value = false
+        _live.update { it.copy(running = false) }
         link?.close()
         link = null
         obd = null
@@ -232,24 +236,84 @@ class ScannerController(private val context: Context) {
         say(if (ok) "Codes cleared in ${module.label}. Rescan to confirm." else "${module.label} did not confirm the clear (see log)")
     }
 
+    /**
+     * Polls the values on the visible dashboard page until stopped. K-line answers one request
+     * at a time (~200 ms each), so only what is on screen is read; battery voltage and the
+     * check-engine light are refreshed every few seconds when shown.
+     */
     fun startLive() {
-        if (_liveRunning.value) return
+        if (_live.value.running) return
         runOp("Live data") { session, _ ->
-            val pids = session.livePidsFor()
-            if (pids.isEmpty()) {
-                say("The ECU reported no supported live-data parameters")
-                return@runOp
-            }
-            _liveRunning.value = true
+            val supported = session.primaryEcu?.let { session.supportedPids[it] }.orEmpty()
+            _live.update { it.copy(running = true, sweepToken = System.currentTimeMillis(), rateHz = 0.0) }
+            var lastVoltage = 0L
+            var lastMil = 0L
             try {
                 while (isActive) {
-                    _live.value = session.readLive(pids)
-                    delay(250)
+                    val keys = liveKeys.value
+                    val cycleStart = System.currentTimeMillis()
+                    val unsupported = HashSet<Int>()
+                    var reads = 0
+                    for (key in keys) {
+                        val metric = Metrics.get(key) ?: continue
+                        val pid = metric.pid
+                        val now = System.currentTimeMillis()
+                        val value: Double? = when {
+                            pid != null && supported.isNotEmpty() && pid.id !in supported -> {
+                                unsupported += key
+                                null
+                            }
+                            pid != null -> session.readPid(pid).also { reads++ }
+                            key == Metrics.ADAPTER_VOLTAGE && now - lastVoltage > 2_000 -> {
+                                lastVoltage = now
+                                session.readAdapterVoltage()
+                            }
+                            key == Metrics.MIL && now - lastMil > 5_000 -> {
+                                lastMil = now
+                                val status = session.readMonitorStatus()
+                                if (status.isEmpty()) null else if (status.any { it.milOn }) 1.0 else 0.0
+                            }
+                            else -> null
+                        }
+                        if (value != null) record(key, value, now)
+                    }
+                    val elapsed = System.currentTimeMillis() - cycleStart
+                    _live.update {
+                        it.copy(
+                            unsupported = unsupported,
+                            rateHz = if (reads > 0 && elapsed > 0) 1000.0 / elapsed else it.rateHz,
+                        )
+                    }
+                    if (reads == 0) delay(250) // nothing pollable on this page; don't spin
                 }
             } finally {
-                _liveRunning.value = false
+                _live.update { it.copy(running = false) }
             }
         }
+    }
+
+    private fun record(key: Int, value: Double, time: Long) {
+        val buffer = buffers.getOrPut(key) { SeriesBuffer() }
+        buffer.add(time, value.toFloat())
+        val snapshot = buffer.snapshot()
+        _live.update { s ->
+            val peak = maxOf(s.peaks[key] ?: value, value)
+            s.copy(values = s.values + (key to value), series = s.series + (key to snapshot), peaks = s.peaks + (key to peak))
+        }
+    }
+
+    /** Metric keys the connected vehicle reports (PIDs) plus adapter-side values; empty if unknown. */
+    fun supportedMetricKeys(): Set<Int> {
+        val session = obd ?: return emptySet()
+        val pids = session.primaryEcu?.let { session.supportedPids[it] } ?: return emptySet()
+        return pids + setOf(Metrics.ADAPTER_VOLTAGE, Metrics.MIL)
+    }
+
+    fun resetPeaks() = _live.update { it.copy(peaks = it.values) }
+
+    fun clearHistory() {
+        buffers.clear()
+        _live.update { it.copy(series = emptyMap(), peaks = emptyMap()) }
     }
 
     fun stopLive() = cancel()

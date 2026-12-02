@@ -151,4 +151,11 @@ class DecodingTest {
         assertFailsWith<IllegalArgumentException> { Hex.parse("0G") }
         assertFailsWith<IllegalArgumentException> { Hex.parse("123") }
     }
+
+    @Test
+    fun `adapter voltage parsing`() {
+        assertEquals(12.6, ObdSession.parseVoltage("12.6V"))
+        assertEquals(14.15, ObdSession.parseVoltage("14.15 V"))
+        assertNull(ObdSession.parseVoltage("?"))
+    }
 }
