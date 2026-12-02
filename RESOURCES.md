@@ -75,7 +75,10 @@ project from PathScan's read/clear/define diagnostics.
 request/response diagnostics on the OBD-II port. openpilot *control* (steering/gas/brakes) needs a
 **panda + car-specific harness** to physically tap and **inject** on the ADAS bus; an OBD dongle
 cannot do that. What the OBDLink *can* do is **passively sniff broadcast CAN** (PathScan already has
-a receive-only CAN monitor). So a realistic, no-new-hardware stepping stone is **read-only DBC
-decoding**: load an opendbc `.dbc` for the car and translate live broadcast frames into named
-signals in the monitor. That is observe-only; actuation is out of scope for a diagnostics app and
-belongs in a separate, openpilot-shaped project with the right hardware.
+a receive-only CAN monitor).
+
+**Implemented:** read-only **DBC decoding** in the CAN monitor (`core/Dbc.kt`). Load an opendbc
+`.dbc` (or any DBC, e.g. one built with cabana) and live broadcast frames are translated into named
+signals (e.g. "VehicleSpeed: 42 km/h") under each raw frame. Observe-only — nothing is transmitted.
+Actuation remains out of scope for a diagnostics app and belongs in a separate, openpilot-shaped
+project with the right hardware (panda + harness).
