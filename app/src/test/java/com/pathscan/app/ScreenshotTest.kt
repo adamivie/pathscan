@@ -69,6 +69,8 @@ class ScreenshotTest {
     )
 
     private fun shoot(name: String, style: AppStyle, content: @Composable () -> Unit) {
+        // Endless animations (pulses, HUD grid) never go idle; drive the clock by hand instead.
+        rule.mainClock.autoAdvance = false
         rule.setContent {
             PathScanTheme(style) {
                 Box(Modifier.fillMaxSize()) {
