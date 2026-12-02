@@ -4,9 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /** Parses a real NHTSA vPIC answer (saved fixture) the way the app shows it. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35]) // SDK 36 needs Java 21; CI runs Java 17
 class VinLookupTest {
     @Test
     fun parsesRealNhtsaAnswer() {

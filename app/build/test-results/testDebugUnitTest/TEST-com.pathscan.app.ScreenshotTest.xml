@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.pathscan.app.ScreenshotTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-02T04:48:05.618Z" hostname="vm" time="6.384">
-  <properties/>
-  <testcase name="monitor" classname="com.pathscan.app.ScreenshotTest" time="6.384"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>
