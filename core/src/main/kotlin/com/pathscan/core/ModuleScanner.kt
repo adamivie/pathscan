@@ -3,7 +3,9 @@ package com.pathscan.core
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -432,6 +434,52 @@ class ModuleScanner(private val obd: ObdSession) {
                 .firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo }?.drop(3)?.toIntArray()
             val ok = after != null && after.contentEquals(newBytes)
             return WriteOutcome(ok, before, newBytes, after, if (ok) "Write verified" else "Write not confirmed on read-back")
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+    }
+
+    /**
+     * Keeps a module session open and reads [dids] repeatedly, calling [onSample] with each
+     * cycle's raw values, until the calling coroutine is cancelled. Read-only; restores generic
+     * OBD mode afterwards. Used for live read-outs (e.g. HVAC) without re-selecting the bus each
+     * cycle.
+     */
+    suspend fun pollLive(module: Module, dids: List<Int>, intervalMs: Long = 400, onSample: (Map<Int, IntArray>) -> Unit) {
+        if (dids.isEmpty()) return
+        try {
+            val send = openWritableModule(module) ?: return
+            while (currentCoroutineContext().isActive) {
+                val out = LinkedHashMap<Int, IntArray>()
+                for (did in dids) {
+                    val hi = did shr 8
+                    val lo = did and 0xFF
+                    send(intArrayOf(0x22, hi, lo), false)
+                        .firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo }
+                        ?.let { out[did] = it.drop(3).toIntArray() }
+                }
+                onSample(out)
+                delay(intervalMs)
+            }
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+    }
+
+    /** Reads [dids] once from a module (one session) and returns the raw values. */
+    suspend fun readOnce(module: Module, dids: List<Int>): Map<Int, IntArray> {
+        if (dids.isEmpty()) return emptyMap()
+        try {
+            val send = openWritableModule(module) ?: return emptyMap()
+            val out = LinkedHashMap<Int, IntArray>()
+            for (did in dids) {
+                val hi = did shr 8
+                val lo = did and 0xFF
+                send(intArrayOf(0x22, hi, lo), false)
+                    .firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo }
+                    ?.let { out[did] = it.drop(3).toIntArray() }
+            }
+            return out
         } finally {
             withContext(NonCancellable) { obd.restoreGeneric() }
         }

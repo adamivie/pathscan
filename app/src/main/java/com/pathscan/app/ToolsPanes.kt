@@ -198,6 +198,86 @@ fun HeavyDutyPane(controller: ScannerController, modifier: Modifier) {
     }
 }
 
+// ------------------------------------------------------------------------------ HVAC live
+
+@Composable
+fun HvacPane(controller: ScannerController, modifier: Modifier) {
+    val state by controller.hvac.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    val canStart = state.running || busy == null || busy?.label == "Live data"
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Climate / HVAC live", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Streams the climate module's live values — cabin and vent temperatures, blower, blend-door and mode " +
+                    "positions — reading only the fields your imported definition marks for the HVAC module. Read-only. " +
+                    "Scan modules first, then import a definition that marks the climate module's live fields.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            GlowButton(
+                if (state.running) "Stop" else "Start live",
+                enabled = canStart,
+                onClick = { if (state.running) controller.stopHvac() else controller.startHvac() },
+            )
+        }
+        if (state.moduleLabel != null) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(state.moduleLabel!!, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    if (state.running) StatusPill(Status(Level.NORMAL, "LIVE"))
+                }
+                if (state.fields.isEmpty()) {
+                    Text(
+                        if (state.running) "Waiting for the first response…" else "No HVAC fields answered.",
+                        style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                    )
+                }
+                state.fields.forEach { ReadFieldRow(it) }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------ PATS / immobilizer status
+
+@Composable
+fun PatsPane(controller: ScannerController, modifier: Modifier) {
+    val state by controller.pats.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("PATS / immobilizer status", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Reports what the immobilizer module already stores — typically how many keys are programmed and whether " +
+                    "the system is armed — reading only the fields your imported definition marks as PATS status. Read-only " +
+                    "(UDS 0x22). PathScan does not program keys or defeat the immobilizer; to add or erase keys, use a " +
+                    "licensed tool or a locksmith. Scan modules first and import a definition that marks the PATS fields.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            GlowButton("Read PATS status", enabled = busy == null || busy?.label == "Live data", onClick = { controller.readPats() })
+        }
+        if (state.moduleLabel != null) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text(state.moduleLabel!!, style = MaterialTheme.typography.titleSmall)
+                state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary) }
+                state.fields.forEach { ReadFieldRow(it) }
+            }
+        }
+    }
+}
+
+/** One labelled value row shared by the HVAC and PATS read-outs. */
+@Composable
+private fun ReadFieldRow(field: ScannerController.ReadField) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(field.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text(field.value, style = numberStyle().copy(fontSize = 18.sp, color = Tokens.TextPrimary))
+        }
+        field.notes?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted) }
+    }
+}
+
 // ------------------------------------------------------------------------------ odometer
 
 @androidx.compose.runtime.Composable

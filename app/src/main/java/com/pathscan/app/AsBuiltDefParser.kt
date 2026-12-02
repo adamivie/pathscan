@@ -96,6 +96,36 @@ object AsBuiltDefParser {
                   ]
                 }
               ]
+            },
+            {
+              "match": { "name": "HVAC" },
+              "blocks": [
+                {
+                  "did": "0xD150",
+                  "name": "Climate live",
+                  "fields": [
+                    { "name": "Cabin temperature", "byte": 0, "mask": "0xFF",
+                      "role": "hvac", "unit": "C", "scale": 0.5,
+                      "notes": "role 'hvac' shows this on the HVAC tab, read live (0x22). Use verified byte/scale." },
+                    { "name": "Blower level", "byte": 1, "mask": "0x0F", "role": "hvac" }
+                  ]
+                }
+              ]
+            },
+            {
+              "match": { "name": "BCM" },
+              "blocks": [
+                {
+                  "did": "0xD100",
+                  "name": "Immobilizer status",
+                  "fields": [
+                    { "name": "Keys programmed", "byte": 0, "mask": "0xFF", "role": "pats_keys",
+                      "notes": "role 'pats_keys'/'pats_status' shows on the PATS tab (read-only). Replace with verified data." },
+                    { "name": "PATS state", "byte": 1, "mask": "0x01", "role": "pats_status",
+                      "values": { "0": "not armed", "1": "armed" } }
+                  ]
+                }
+              ]
             }
           ]
         }

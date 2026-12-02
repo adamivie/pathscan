@@ -301,6 +301,43 @@ class DecodingTest {
     }
 
     @Test
+    fun `fieldsWithRole and modulesWithRole find definition-marked fields across modules`() {
+        val hvacModule = ModuleScanner.Module(
+            bus = ModuleScanner.Bus.CAN, address = 0x733, responseId = 0x73B, initMethod = "ISO-TP",
+            identification = "HVAC", dtcs = emptyList(), dtcNote = "", dtcService = null, make = "Ford",
+        )
+        val bcm = ModuleScanner.Module(
+            bus = ModuleScanner.Bus.CAN, address = 0x726, responseId = 0x72E, initMethod = "ISO-TP",
+            identification = "BCM", dtcs = emptyList(), dtcNote = "", dtcService = null, make = "Ford",
+        )
+        val def = AsBuiltDefinition(
+            name = "test", source = null,
+            modules = listOf(
+                ModuleDef(
+                    ModuleMatch(address = 0x733),
+                    listOf(BlockDef(0xDE00, "Climate", listOf(
+                        FieldDef("Cabin temp", byteIndex = 0, mask = 0xFF, role = "hvac", unit = "C", scale = 0.5),
+                        FieldDef("Unrelated", byteIndex = 1, mask = 0xFF),
+                    ))),
+                ),
+                ModuleDef(
+                    ModuleMatch(address = 0x726),
+                    listOf(BlockDef(0xD100, "Immobilizer", listOf(
+                        FieldDef("Keys programmed", byteIndex = 0, mask = 0xFF, role = "pats_keys"),
+                    ))),
+                ),
+            ),
+        )
+        assertEquals(1, def.fieldsWithRole(hvacModule, setOf("hvac", "climate")).size)
+        assertEquals("Cabin temp", def.fieldsWithRole(hvacModule, setOf("HVAC")).single().second.name)
+        assertEquals(listOf(hvacModule), def.modulesWithRole(listOf(hvacModule, bcm), setOf("hvac")))
+        assertEquals(listOf(bcm), def.modulesWithRole(listOf(hvacModule, bcm), setOf("pats_keys")))
+        assertTrue(def.modulesWithRole(listOf(hvacModule, bcm), setOf("nonexistent")).isEmpty())
+        // scaled read-out: raw 0x2A (42) * 0.5 = 21 C
+        assertEquals(21.0, AsBuilt.extract(Hex.parse("2A 00"), def.fieldsWithRole(hvacModule, setOf("hvac")).single().second)!! * 0.5, 0.01)
+    }
+
+    @Test
     fun `as-built applyField changes only the masked bits`() {
         val block = Hex.parse("00 00 00 05 00 12 34")
         val flag = FieldDef("flag", byteIndex = 3, mask = 0x01)

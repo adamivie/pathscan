@@ -57,6 +57,16 @@ data class AsBuiltDefinition(val name: String, val source: String?, val modules:
 
     /** Every distinct DID that any applicable block reads from [module]. */
     fun didsFor(module: ModuleScanner.Module): List<Int> = blocksFor(module).map { it.did }.distinct()
+
+    /** (block, field) pairs on [module] whose field role is in [roles] (case-insensitive). */
+    fun fieldsWithRole(module: ModuleScanner.Module, roles: Set<String>): List<Pair<BlockDef, FieldDef>> {
+        val wanted = roles.map { it.lowercase() }.toSet()
+        return blocksFor(module).flatMap { b -> b.fields.filter { it.role?.lowercase() in wanted }.map { b to it } }
+    }
+
+    /** Modules (from [modules]) that have at least one field in [roles]. */
+    fun modulesWithRole(scanned: List<ModuleScanner.Module>, roles: Set<String>): List<ModuleScanner.Module> =
+        scanned.filter { fieldsWithRole(it, roles).isNotEmpty() }
 }
 
 /** One decoded setting: the field, its raw value, and the label (or the number when unmapped). */
