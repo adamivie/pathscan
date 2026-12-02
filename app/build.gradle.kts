@@ -60,7 +60,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            all { it.systemProperty("robolectric.graphicsMode", "NATIVE") }
+            all { test ->
+                test.systemProperty("robolectric.graphicsMode", "NATIVE")
+                // Optional mirror for the Android system jars Robolectric downloads at runtime.
+                System.getenv("ROBOLECTRIC_REPO")?.let { test.systemProperty("robolectric.dependency.repo.url", it) }
+            }
         }
     }
 

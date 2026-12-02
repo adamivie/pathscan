@@ -932,7 +932,7 @@
       resolved="com.google.errorprone:error_prone_annotation:2.41.0"/>
   <library
       name="org.robolectric:nativeruntime-dist-compat:1.0.18@jar"
-      jars="/root/.m2/repository/org/robolectric/nativeruntime-dist-compat/1.0.18/nativeruntime-dist-compat-1.0.18.jar"
+      jars="/root/.gradle/caches/modules-2/files-2.1/org.robolectric/nativeruntime-dist-compat/1.0.18/a966cdb1df961a0df69acec8f98bb10d3ebf5f66/nativeruntime-dist-compat-1.0.18.jar"
       resolved="org.robolectric:nativeruntime-dist-compat:1.0.18"/>
   <library
       name="com.squareup:javawriter:2.1.1@jar"

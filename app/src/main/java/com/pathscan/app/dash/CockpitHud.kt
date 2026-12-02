@@ -365,8 +365,15 @@ private fun DrawScope.drawTape(
     if (glow > 0f) drawRoundRect(color.copy(alpha = 0.22f * glow), Offset(bx - 6f, cy - boxH / 2 - 6f), Size(boxW + 12f, boxH + 12f), CornerRadius(14f, 14f))
     drawRoundRect(Color(0xF0070A0F), Offset(bx, cy - boxH / 2), Size(boxW, boxH), CornerRadius(10f, 10f))
     drawRoundRect(color, Offset(bx, cy - boxH / 2), Size(boxW, boxH), CornerRadius(10f, 10f), style = Stroke(2.5f))
-    val big = num.copy(fontSize = (boxH * 0.55f).toSp(), color = Tokens.TextPrimary, shadow = Shadow(color.copy(alpha = 0.8f * glow), blurRadius = 18f * glow))
-    centered(m, if (valid) "%.0f".format(value) else "—", Offset(bx + boxW / 2, cy), big)
+    // Shrink the readout until it fits the box (wide fonts such as Orbitron need it).
+    val readout = if (valid) "%.0f".format(value) else "—"
+    var px = boxH * 0.55f
+    var big = num.copy(fontSize = px.toSp(), color = Tokens.TextPrimary, shadow = Shadow(color.copy(alpha = 0.8f * glow), blurRadius = 18f * glow))
+    while (px > 8f && m.measure(readout, big).size.width > boxW * 0.86f) {
+        px *= 0.9f
+        big = big.copy(fontSize = px.toSp())
+    }
+    centered(m, readout, Offset(bx + boxW / 2, cy), big)
     val cap = TextStyle(fontSize = (width * 0.15f).toSp(), color = color, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
     centered(m, title, Offset(left + width / 2, top - width * 0.18f), cap)
     centered(m, unit, Offset(left + width / 2, top + height + width * 0.16f), small)

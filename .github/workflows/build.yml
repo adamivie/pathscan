@@ -36,6 +36,24 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
+      # Maven Central rate-limits shared CI IP ranges (HTTP 429). Resolve through Google's
+      # public Central mirror first; Central itself stays as the fallback.
+      - name: Use the Google Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/central-mirror.gradle <<'GRADLE'
+          beforeSettings { settings ->
+              def mirror = { handler ->
+                  handler.maven {
+                      name = "GoogleCentralMirror"
+                      url = "https://maven-central.storage-download.googleapis.com/maven2/"
+                  }
+              }
+              settings.pluginManagement.repositories(mirror)
+              settings.dependencyResolutionManagement.repositories(mirror)
+          }
+          GRADLE
+
       # Optional private signing key. Without these secrets the committed sideload key is used,
       # which keeps every build installable as an update over the previous one.
       - name: Restore signing key
@@ -55,6 +73,8 @@ jobs:
 
       # Renders key screens on the JVM (Robolectric) so UI changes can be reviewed as images.
       - name: Render screenshots
+        env:
+          ROBOLECTRIC_REPO: https://maven-central.storage-download.googleapis.com/maven2/
         run: ./gradlew :app:testDebugUnitTest --console=plain
 
       - uses: actions/upload-artifact@v6
