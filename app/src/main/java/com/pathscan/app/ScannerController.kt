@@ -22,7 +22,11 @@ import com.pathscan.core.ObdProtocol
 import com.pathscan.core.ObdSession
 import com.pathscan.core.ProtocolLog
 import com.pathscan.core.VehicleNotConnectedException
+import com.pathscan.core.CanBus
+import com.pathscan.core.CanMonitor
+import com.pathscan.core.VinInfo
 import com.pathscan.core.VinMake
+import kotlinx.coroutines.coroutineScope
 import java.io.IOException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -101,6 +105,28 @@ class ScannerController(private val context: Context, private val settings: Sett
     val liveKeys = MutableStateFlow<Set<Int>>(emptySet())
 
     private val buffers = HashMap<Int, SeriesBuffer>()
+
+    // ------------------------------------------------------------------ CAN monitor state
+
+    data class MonitorState(
+        val running: Boolean = false,
+        val bus: CanBus = CanBus.HS,
+        val entries: List<CanMonitor.Entry> = emptyList(),
+        val frames: Long = 0,
+        val badLines: Long = 0,
+        val now: Long = 0,
+    )
+
+    private val canMonitor = CanMonitor()
+    private val _monitor = MutableStateFlow(MonitorState())
+    val monitor: StateFlow<MonitorState> = _monitor.asStateFlow()
+
+    // ------------------------------------------------------------------ VIN details
+
+    data class VehicleDetails(val vin: String, val fields: List<Pair<String, String>>)
+
+    private val _vehicleDetails = MutableStateFlow<VehicleDetails?>(null)
+    val vehicleDetails: StateFlow<VehicleDetails?> = _vehicleDetails.asStateFlow()
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
@@ -212,6 +238,7 @@ class ScannerController(private val context: Context, private val settings: Sett
             }
             _connection.value = current.copy(protocol = protocol, vin = vin, vehicleError = null)
             scanner?.make = VinMake.fromVin(vin)
+            _vehicleDetails.value = vin?.let { settings.vehicleDetails(it) }
             say("Connected: ${protocol.label}")
         } catch (e: VehicleNotConnectedException) {
             _connection.value = current.copy(protocol = null, vehicleError = e.message)
@@ -269,17 +296,21 @@ class ScannerController(private val context: Context, private val settings: Sett
      * scan is opt-in because a wake-up aimed at the wrong address can leave the line busy until
      * the ignition is cycled.
      */
-    fun scanModules(includeCan: Boolean, includeKLine: Boolean, fullKLine: Boolean, slowInit: Boolean) =
+    fun scanModules(includeCan: Boolean, includeKLine: Boolean, fullKLine: Boolean, slowInit: Boolean, includeMsCan: Boolean = false) =
         runOp("Scanning modules") { _, sc ->
-            if (!includeCan && !includeKLine) {
-                say("Pick CAN, K-line, or both")
+            if (!includeCan && !includeKLine && !includeMsCan) {
+                say("Pick at least one bus to scan")
                 return@runOp
             }
             val onProgress: (ModuleScanner.Progress) -> Unit = { p -> _busy.update { Busy("Scanning modules", p) } }
             _modules.value = ModuleState(scannedAt = LocalDateTime.now(), lastScanUsedSlowInit = slowInit)
             if (includeCan) {
-                val can = sc.scanCan(ModuleScanner.canRequestIds, onProgress)
+                val can = sc.scanCan(ModuleScanner.canRequestIds, onProgress = onProgress)
                 _modules.update { it.copy(modules = it.modules + can.modules, notes = it.notes + can.notes) }
+            }
+            if (includeMsCan) {
+                val ms = sc.scanCan(ModuleScanner.canRequestIds, CanBus.MS, onProgress)
+                _modules.update { it.copy(modules = it.modules + ms.modules, notes = it.notes + ms.notes) }
             }
             if (includeKLine) {
                 val addresses = if (fullKLine) ModuleScanner.fullKLineAddresses else ModuleScanner.quickKLineAddresses
@@ -434,6 +465,17 @@ class ScannerController(private val context: Context, private val settings: Sett
 
     // ------------------------------------------------------------------ reports
 
+    /** "2013 Ford Edge SEL 3.5 L V6" when looked up, else "2013 Ford" from the VIN itself. */
+    fun vehicleDescription(): String? {
+        val vin = (_connection.value as? Connection.Connected)?.vin
+        val d = _vehicleDetails.value?.takeIf { it.vin == vin }
+        if (d != null) {
+            val f = d.fields.toMap()
+            return listOfNotNull(f["Year"], f["Make"], f["Model"], f["Trim"], f["Engine"]).joinToString(" ").ifBlank { null }
+        }
+        return VinInfo.decode(vin)?.summary
+    }
+
     /** Vehicle make from the VIN, or null when unknown. */
     val make: String? get() = VinMake.fromVin((_connection.value as? Connection.Connected)?.vin)
 
@@ -496,7 +538,93 @@ class ScannerController(private val context: Context, private val settings: Sett
             "Adapter: ${adapter ?: "not connected"}",
             "Protocol: ${(c as? Connection.Connected)?.protocol?.label ?: "unknown"}",
             "VIN: ${(c as? Connection.Connected)?.vin ?: "unknown"}",
+            "Vehicle: ${vehicleDescription() ?: "unknown"}",
         ).joinToString("\n")
+    }
+
+    /**
+     * Passively listens to one CAN bus. The adapter is put in receive-only mode (no ACKs, no
+     * transmissions) and every frame is grouped by identifier with changed bytes tracked.
+     */
+    fun startMonitor(bus: CanBus) = runOp("CAN monitor") { session, _ ->
+        val elm = session.elm
+        canMonitor.clear()
+        _monitor.value = MonitorState(running = true, bus = bus)
+        try {
+            elm.at("PC")
+            val preset = elm.st("P${bus.rawPreset}")
+            if (preset.error == com.pathscan.core.ElmError.UNKNOWN_COMMAND) {
+                say("This adapter cannot select ${bus.label} (needs an OBDLink MX+ or EX)")
+                return@runOp
+            }
+            elm.at("H1")
+            elm.at("S1")
+            elm.at("CAF0")
+            elm.st("CMM0") // receive only: no ACKs, nothing transmitted
+            elm.st("FAC")
+            elm.st("FPA 0000,0000") // pass every 11-bit identifier
+            log.info("monitoring ${bus.label} (${bus.pins}), receive-only")
+            coroutineScope {
+                val ticker = launch {
+                    while (isActive) {
+                        publishMonitor(bus, running = true)
+                        delay(250)
+                    }
+                }
+                try {
+                    elm.monitor("M") { line -> canMonitor.addLine(line, System.currentTimeMillis()) }
+                } finally {
+                    ticker.cancel()
+                }
+            }
+        } finally {
+            publishMonitor(bus, running = false)
+            logMonitorSummary(bus)
+            withContext(kotlinx.coroutines.NonCancellable) { session.restoreGeneric() }
+        }
+    }
+
+    fun stopMonitor() = cancel()
+
+    /** Forget earlier changes so only what changes from now on is highlighted. */
+    fun markMonitor() {
+        canMonitor.mark()
+        publishMonitor(_monitor.value.bus, _monitor.value.running)
+    }
+
+    private fun publishMonitor(bus: CanBus, running: Boolean) {
+        _monitor.value = MonitorState(running, bus, canMonitor.snapshot(), canMonitor.framesSeen, canMonitor.badLines, System.currentTimeMillis())
+    }
+
+    private fun logMonitorSummary(bus: CanBus) {
+        val entries = canMonitor.snapshot()
+        log.info("monitor summary (${bus.label}): ${canMonitor.framesSeen} frames, ${entries.size} identifiers")
+        val now = System.currentTimeMillis()
+        entries.forEach { e ->
+            val changed = e.changedAt.indices.filter { e.changedAt[it] != 0L }
+            log.info(
+                "  ${hex(e.id)}  ${com.pathscan.core.Hex.bytes(e.data)}  x${e.count}  ${"%.1f".format(e.ratePerSecond(now))}/s" +
+                    if (changed.isNotEmpty()) "  changed bytes ${changed.joinToString(",")}" else "",
+            )
+        }
+    }
+
+    /**
+     * Looks the VIN up in NHTSA's public vPIC decoder. Only called after the user agrees, because
+     * it sends the VIN to that service. Results are kept for this VIN.
+     */
+    fun lookupVinOnline() {
+        val vin = (_connection.value as? Connection.Connected)?.vin ?: return say("No VIN read from the vehicle yet")
+        scope.launch {
+            try {
+                val details = withContext(Dispatchers.IO) { VinLookup.nhtsa(vin) }
+                _vehicleDetails.value = details
+                settings.saveVehicleDetails(details)
+                log.info("NHTSA decode: " + details.fields.joinToString { "${it.first}=${it.second}" })
+            } catch (e: Exception) {
+                say("Lookup failed: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
     }
 
     /** One short buzz, used when a dashboard value goes critical. */

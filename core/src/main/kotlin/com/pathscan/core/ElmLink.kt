@@ -112,6 +112,56 @@ class ElmLink(
         return exchange(Hex.bytes(payload, separator = ""), timeoutMs)
     }
 
+    /**
+     * Streams a monitoring command (STM / STMA) line by line until the calling coroutine is
+     * cancelled, then stops the adapter (any character stops it; it answers "STOPPED") and waits
+     * for the prompt. Frames are not written to the protocol log: they would flood it.
+     */
+    suspend fun monitor(command: String, onLine: (String) -> Unit) {
+        CommandPolicy.checkSt(command)
+        val cmd = "ST" + command.filterNot { it.isWhitespace() }
+        mutex.withLock {
+            if (closed) throw AdapterDisconnectedException(null)
+            drainStale()
+            log.tx("$cmd (monitoring; frames not logged)")
+            try {
+                withContext(io) { transport.write((cmd + "\r").toByteArray(Charsets.US_ASCII)) }
+            } catch (e: IOException) {
+                throw AdapterDisconnectedException(e)
+            }
+            val pending = StringBuilder()
+            try {
+                while (true) {
+                    val chunk = try {
+                        incoming.receive()
+                    } catch (e: ClosedReceiveChannelException) {
+                        throw AdapterDisconnectedException(e)
+                    }
+                    val text = String(chunk, Charsets.ISO_8859_1)
+                    if (text.contains('>')) {
+                        // The adapter left monitoring on its own (count reached, buffer full...).
+                        pending.append(text.substringBefore('>'))
+                        pending.split('\r', '\n').map { it.trim() }.filter { it.isNotEmpty() }.forEach(onLine)
+                        log.info("monitoring ended by the adapter")
+                        return@withLock
+                    }
+                    pending.append(text)
+                    var nl = pending.indexOfAny(charArrayOf('\r', '\n'))
+                    while (nl >= 0) {
+                        val line = pending.substring(0, nl).trim()
+                        pending.delete(0, nl + 1)
+                        if (line.isNotEmpty()) onLine(line)
+                        nl = pending.indexOfAny(charArrayOf('\r', '\n'))
+                    }
+                }
+            } catch (e: CancellationException) {
+                withContext(NonCancellable) { resync() }
+                log.info("monitoring stopped")
+                throw e
+            }
+        }
+    }
+
     /** Raw entry used by the console screen: routes to the right policy check first. */
     suspend fun console(input: String, allowClear: Boolean = false): ElmReply {
         val trimmed = input.trim().uppercase()

@@ -123,6 +123,18 @@ class ScreenshotTest {
         HudCanvas(live, Modifier.fillMaxSize())
     }
 
+    @Test fun monitor() = shoot("can-monitor", AppStyle()) {
+        val m = com.pathscan.core.CanMonitor()
+        val t = now
+        listOf("201 00 00 0F A0 00 00 00 00", "3B3 41 00 7F 05 00 00 00 00", "4B0 10 22 10 21 10 20 10 1F", "320 00 18 00 00 00 00 00 00").forEach { m.addLine(it, t - 5000) }
+        m.mark()
+        m.addLine("3B3 41 00 80 05 00 00 00 00", t - 200)
+        m.addLine("320 00 19 00 00 00 00 00 00", t - 1500)
+        Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            m.snapshot().forEach { e -> MonitorRowPreview(e, t) }
+        }
+    }
+
     @Test fun style() = shoot("style-screen", AppStyle(backdrop = Backdrop.GRAPHITE)) {
         StyleScreen(
             AppStyle(backdrop = Backdrop.GRAPHITE), onChange = {},

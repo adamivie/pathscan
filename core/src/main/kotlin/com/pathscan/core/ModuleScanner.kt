@@ -48,11 +48,14 @@ class ModuleScanner(private val obd: ObdSession) {
         val nissanSession: Boolean = false,
         /** Vehicle make at scan time (for role labels). */
         val make: String? = null,
+        /** Which CAN bus the module was found on (CAN modules only). */
+        val canBus: CanBus = CanBus.HS,
     ) {
         val label: String
             get() = when (bus) {
                 Bus.KLINE -> "K-line module 0x${Hex.byte(address)}"
-                Bus.CAN -> "CAN module ${"%03X".format(address)} → ${"%03X".format(responseId ?: 0)}"
+                Bus.CAN -> (if (canBus == CanBus.MS) "MS-CAN module " else "CAN module ") +
+                    "${"%03X".format(address)} → ${"%03X".format(responseId ?: 0)}"
             }
 
         /** Real fault codes (UDS entries whose test simply has not run are left out). */
@@ -249,13 +252,12 @@ class ModuleScanner(private val obd: ObdSession) {
      * module. Identifiers already seen as answers, and the standard OBD answer range, are never
      * transmitted on. Aborts quickly if the connector has no CAN bus.
      */
-    suspend fun scanCan(requestIds: List<Int>, onProgress: (Progress) -> Unit): ScanResult {
+    suspend fun scanCan(requestIds: List<Int>, bus: CanBus = CanBus.HS, onProgress: (Progress) -> Unit): ScanResult {
         val notes = ArrayList<String>()
         val found = ArrayList<Module>()
-        log.info("CAN module scan: ${requestIds.size} identifiers")
+        log.info("${bus.label} module scan (${bus.pins}): ${requestIds.size} identifiers")
         try {
-            elm.at("PC")
-            elm.at("SP6")
+            selectBus(bus)
             elm.at("CAF1")
             elm.at("H1")
             elm.at("ST 19") // ~100 ms response timeout per probe
@@ -271,7 +273,11 @@ class ModuleScanner(private val obd: ObdSession) {
                 for (probe in listOf(TESTER_PRESENT, NISSAN_SESSION)) {
                     val reply = elm.request(probe, timeoutMs = 3_000)
                     if (reply.error == ElmError.CAN_ERROR || reply.error == ElmError.BUS_ERROR) {
-                        notes += "No CAN bus on the diagnostic connector (adapter reported ${reply.error.description.lowercase()})."
+                        notes += "No ${bus.label} on ${bus.pins} (adapter reported ${reply.error.description.lowercase()})."
+                        return ScanResult(emptyList(), notes)
+                    }
+                    if (reply.error == ElmError.UNKNOWN_COMMAND && bus == CanBus.MS) {
+                        notes += "This adapter cannot reach Ford medium-speed CAN (needs an OBDLink MX+ or EX)."
                         return ScanResult(emptyList(), notes)
                     }
                     if (!reply.ok) continue
@@ -290,7 +296,7 @@ class ModuleScanner(private val obd: ObdSession) {
             for ((req, resp) in responders) {
                 currentCoroutineContext().ensureActive()
                 onProgress(Progress(requestIds.size, requestIds.size, "reading ${"%03X".format(req)}", responders.size))
-                found += readCanModule(req, resp)
+                found += readCanModule(req, resp).copy(canBus = bus)
             }
             onProgress(Progress(requestIds.size, requestIds.size, "done", found.size))
         } finally {
@@ -309,6 +315,18 @@ class ModuleScanner(private val obd: ObdSession) {
         val (dtcs, note, service) = readModuleDtcs(send)
         if (session) send(DEFAULT_SESSION) // hand the module back to its normal state
         return Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service, t.lines, session, make)
+    }
+
+    /** HS-CAN uses the standard ELM protocol 6; Ford MS-CAN needs the OBDLink preset 53. */
+    private suspend fun selectBus(bus: CanBus) {
+        elm.at("PC")
+        when (bus) {
+            CanBus.HS -> elm.at("SP6")
+            CanBus.MS -> {
+                val r = elm.st("P${bus.isoTpPreset}")
+                if (r.error == ElmError.UNKNOWN_COMMAND) log.warn("adapter rejected STP ${bus.isoTpPreset} (no MS-CAN support)")
+            }
+        }
     }
 
     private suspend fun selectCanModule(req: Int, resp: Int) {
@@ -338,8 +356,7 @@ class ModuleScanner(private val obd: ObdSession) {
         val resp = module.responseId ?: return false
         val notes = ArrayList<String>()
         try {
-            elm.at("PC")
-            elm.at("SP6")
+            selectBus(module.canBus)
             elm.at("CAF1")
             elm.at("H1")
             selectCanModule(module.address, resp)

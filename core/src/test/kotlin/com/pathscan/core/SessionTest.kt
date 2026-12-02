@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -99,7 +100,7 @@ class SessionTest {
             obd.connectVehicle()
             val result = ModuleScanner(obd).scanCan(ModuleScanner.canRequestIds) {}
             assertTrue(result.modules.isEmpty())
-            assertTrue(result.notes.single().contains("No CAN bus"))
+            assertTrue(result.notes.single().contains("No High-speed CAN on pins 6 and 14"), result.notes.toString())
             assertEquals(1, fake.commands.count { it == "3E01" })
         }
     }
@@ -213,6 +214,27 @@ class SessionTest {
             link.close()
             delay(200)
             assertEquals(0, closedCount.get())
+        }
+    }
+
+    @Test
+    fun `monitor streams frames, stops on cancel, and the link works afterwards`(): Unit = runBlocking {
+        withTimeout(15_000) {
+            val (fake, obd) = session(CanVehicle())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            val got = java.util.concurrent.CopyOnWriteArrayList<String>()
+            val job = scope.launch {
+                obd.elm.st("P31"); obd.elm.st("CMM0"); obd.elm.st("FAC"); obd.elm.st("FPA 0000,0000")
+                obd.elm.monitor("M") { got += it }
+            }
+            while (got.size < 3) delay(10)
+            job.cancelAndJoin()
+            assertEquals(listOf("3B3 41 00 7F 05", "123 01 02 03", "3B3 41 00 80 05"), got.toList())
+            assertTrue(fake.commands.contains("STCMM0"))
+            assertFalse(fake.commands.contains(""))
+            // Adapter is back at its prompt and answers normally.
+            assertEquals("P0011", obd.readCodes().stored.getValue(0x7E8).single().code)
         }
     }
 
