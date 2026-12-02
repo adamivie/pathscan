@@ -265,4 +265,38 @@ class DecodingTest {
         // Garbage date returns null rather than a wrong date.
         assertNull(ConfigDids.bcdDate(Hex.parse("AB CD EF 12")))
     }
+
+    @Test
+    fun `as-built field extraction against an imported definition`() {
+        // A block: byte 3 holds two flags; byte 5-6 a 16-bit value.
+        val raw = Hex.parse("01 00 00 05 00 12 34")
+        val block = BlockDef(
+            did = 0xDE00, name = "Config",
+            fields = listOf(
+                FieldDef("Flag A (bit0)", byteIndex = 3, mask = 0x01, values = mapOf(0L to "off", 1L to "on")),
+                FieldDef("Field B (bits2-3)", byteIndex = 3, mask = 0x0C),
+                FieldDef("Word", byteIndex = 5, mask = 0xFFFF, width = 2),
+            ),
+        )
+        val decoded = AsBuilt.decodeBlock(block, raw)
+        assertEquals("on", decoded.fields[0].label)
+        assertEquals(1L, decoded.fields[1].value)      // 0x05 & 0x0C = 0x04 >> 2 = 1
+        assertEquals(0x1234L, decoded.fields[2].value)
+        // A field past the end of the data is skipped, not guessed.
+        val short = AsBuilt.decodeBlock(block, Hex.parse("01 00 00 05"))
+        assertEquals(2, short.fields.size)
+    }
+
+    @Test
+    fun `definition matches modules by make, address and name`() {
+        val rcm = ModuleScanner.Module(
+            bus = ModuleScanner.Bus.CAN, address = 0x737, responseId = 0x73F, initMethod = "ISO-TP",
+            identification = "RCM", dtcs = emptyList(), dtcNote = "", dtcService = null, make = "Ford",
+            config = VehicleConfig(listOf(DidValue(0xF197, "Module name", intArrayOf(), "RCM", true)), emptyMap()),
+        )
+        assertTrue(ModuleMatch(make = "Ford", address = 0x737).matches(rcm))
+        assertTrue(ModuleMatch(name = "RCM").matches(rcm))
+        assertFalse(ModuleMatch(make = "Nissan").matches(rcm))
+        assertFalse(ModuleMatch(address = 0x720).matches(rcm))
+    }
 }

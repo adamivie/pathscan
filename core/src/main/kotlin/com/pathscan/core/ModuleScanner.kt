@@ -378,6 +378,46 @@ class ModuleScanner(private val obd: ObdSession) {
         }
     }
 
+    /**
+     * Re-reads a set of identifiers (UDS 0x22) from an already-discovered module, for applying an
+     * imported as-built definition. Read-only; restores generic OBD mode afterwards.
+     */
+    suspend fun readBlocks(module: Module, dids: List<Int>): Map<Int, IntArray> {
+        if (dids.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<Int, IntArray>()
+        try {
+            when (module.bus) {
+                Bus.CAN -> {
+                    val resp = module.responseId ?: return emptyMap()
+                    selectBus(module.canBus)
+                    elm.at("CAF1")
+                    elm.at("H1")
+                    selectCanModule(module.address, resp)
+                    if (module.nissanSession) openNissanSession { p -> canRequest(resp, p, null) }
+                    for (did in dids) readDid(did) { p -> canRequest(resp, p, null) }?.let { out[did] = it }
+                    if (module.nissanSession) canRequest(resp, DEFAULT_SESSION, null)
+                }
+                Bus.KLINE -> {
+                    if (openKLine(module.address, trySlowInit = false) !is InitResult.Opened) return emptyMap()
+                    val send: suspend (IntArray) -> List<IntArray> = { p -> klineRequest(module.address, p, null) }
+                    if (module.nissanSession) openNissanSession(send)
+                    for (did in dids) readDid(did, send)?.let { out[did] = it }
+                    closeKLine()
+                }
+            }
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+        return out
+    }
+
+    private suspend fun readDid(did: Int, send: suspend (IntArray) -> List<IntArray>): IntArray? {
+        val hi = did shr 8
+        val lo = did and 0xFF
+        val resp = send(intArrayOf(0x22, hi, lo)).firstOrNull { it.size > 3 && it[0] == 0x62 && it[1] == hi && it[2] == lo }
+        return resp?.drop(3)?.toIntArray()
+    }
+
     // ------------------------------------------------------------------------- shared
 
     private suspend fun moduleRequest(payload: IntArray, bus: ObdProtocol.Bus, source: Int, allowClear: Boolean): ModuleReply {
