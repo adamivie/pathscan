@@ -536,6 +536,51 @@ class ModuleScanner(private val obd: ObdSession) {
         return out
     }
 
+    /**
+     * Re-reads one already-discovered module's trouble codes (and identity/config) without the
+     * discovery sweep, returning a copy of [module] with fresh results. Talks only to the known
+     * address, so it is fast and cannot disturb other modules. Read-only; restores generic OBD
+     * mode afterwards. Used to refresh a remembered module set on reconnect.
+     */
+    suspend fun refreshDtcs(module: Module): Module {
+        try {
+            when (module.bus) {
+                Bus.CAN -> {
+                    val resp = module.responseId ?: return module
+                    selectBus(module.canBus)
+                    elm.at("CAF1")
+                    elm.at("H1")
+                    selectCanModule(module.address, resp)
+                    val t = Transcript()
+                    val send: suspend (IntArray) -> List<IntArray> = { p -> canRequest(resp, p, t) }
+                    val session = if (module.nissanSession) openNissanSession(send) else false
+                    val (dtcs, note, service) = readModuleDtcs(send)
+                    val config = readConfig(send)
+                    if (session) send(DEFAULT_SESSION)
+                    return module.copy(
+                        dtcs = dtcs, dtcNote = note, dtcService = service ?: module.dtcService,
+                        exchanges = t.lines, config = config,
+                    )
+                }
+                Bus.KLINE -> {
+                    if (openKLine(module.address, trySlowInit = false) !is InitResult.Opened) return module
+                    val t = Transcript()
+                    val send: suspend (IntArray) -> List<IntArray> = { p -> klineRequest(module.address, p, t) }
+                    if (module.nissanSession) openNissanSession(send)
+                    val (dtcs, note, service) = readModuleDtcs(send)
+                    val config = readConfig(send)
+                    closeKLine()
+                    return module.copy(
+                        dtcs = dtcs, dtcNote = note, dtcService = service ?: module.dtcService,
+                        exchanges = t.lines, config = config,
+                    )
+                }
+            }
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+    }
+
     private suspend fun readDid(did: Int, send: suspend (IntArray) -> List<IntArray>): IntArray? {
         val hi = did shr 8
         val lo = did and 0xFF

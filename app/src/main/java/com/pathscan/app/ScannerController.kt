@@ -79,6 +79,8 @@ class ScannerController(private val context: Context, private val settings: Sett
         val notes: List<String> = emptyList(),
         val scannedAt: LocalDateTime? = null,
         val lastScanUsedSlowInit: Boolean = false,
+        /** True when the modules were reloaded from memory and their codes have not been re-read. */
+        val cached: Boolean = false,
     )
 
     val log = ProtocolLog()
@@ -240,6 +242,7 @@ class ScannerController(private val context: Context, private val settings: Sett
             scanner?.make = VinMake.fromVin(vin)
             _vehicleDetails.value = vin?.let { settings.vehicleDetails(it) }
             say("Connected: ${protocol.label}")
+            loadRememberedModules(vin)
         } catch (e: VehicleNotConnectedException) {
             _connection.value = current.copy(protocol = null, vehicleError = e.message)
         } finally {
@@ -328,8 +331,64 @@ class ScannerController(private val context: Context, private val settings: Sett
                 val kline = sc.scanKLine(addresses, slowInit, onProgress)
                 _modules.update { it.copy(modules = it.modules + kline.modules, notes = it.notes + kline.notes) }
             }
+            _modules.update { it.copy(cached = false) }
+            rememberCurrentModules()
             say("Found ${_modules.value.modules.size} module(s)")
         }
+
+    private fun vinNow(): String? = (_connection.value as? Connection.Connected)?.vin
+
+    /** Persists the current module topology for this VIN, if remembering is on. */
+    private fun rememberCurrentModules() {
+        if (!settings.behavior.value.rememberModules) return
+        val vin = vinNow() ?: return
+        val modules = _modules.value.modules
+        if (modules.isNotEmpty()) settings.saveModules(vin, modules)
+    }
+
+    /**
+     * On connect, reloads this vehicle's remembered modules (topology only) so the user does not
+     * have to run the discovery sweep again, then re-reads their codes in the background (fresh
+     * faults, no probing). Does nothing if remembering is off, no VIN, nothing stored, or modules
+     * were already found this session.
+     */
+    private fun loadRememberedModules(vin: String?) {
+        if (!settings.behavior.value.rememberModules || vin == null) return
+        if (_modules.value.modules.isNotEmpty()) return
+        val saved = settings.savedModules(vin)
+        if (saved.isEmpty()) return
+        _modules.value = ModuleState(modules = saved, scannedAt = null, cached = true)
+        log.info("loaded ${saved.size} remembered module(s) for $vin; refreshing codes")
+        refreshModuleCodes()
+    }
+
+    /**
+     * Re-reads the trouble codes of every remembered/known module without the discovery sweep.
+     * Fast (talks only to known addresses) and read-only. Updates and re-saves the set.
+     */
+    fun refreshModuleCodes() = runOp("Refreshing codes") { _, sc ->
+        val known = _modules.value.modules
+        if (known.isEmpty()) { say("No modules yet — scan once, then codes refresh on their own."); return@runOp }
+        val out = ArrayList<ModuleScanner.Module>()
+        try {
+            for ((i, m) in known.withIndex()) {
+                _busy.update { Busy("Refreshing codes", ModuleScanner.Progress(i, known.size, m.label, i)) }
+                out += sc.refreshDtcs(m)
+                _modules.update { it.copy(modules = out + known.drop(out.size)) }
+            }
+        } finally {
+            _modules.update { it.copy(modules = out.toList(), cached = false, scannedAt = LocalDateTime.now()) }
+            rememberCurrentModules()
+        }
+        val faults = out.sumOf { it.faults.size }
+        say(if (faults == 0) "No fault codes in ${out.size} module(s)" else "$faults fault code(s) across ${out.size} module(s)")
+    }
+
+    /** Forgets the remembered module list for the connected vehicle. */
+    fun forgetRememberedModules() {
+        vinNow()?.let { settings.forgetModules(it) }
+        say("This vehicle's remembered modules were cleared. Scan to rebuild.")
+    }
 
     fun clearModule(module: ModuleScanner.Module) = runOp("Clearing ${module.label}") { _, sc ->
         val ok = when (module.bus) {

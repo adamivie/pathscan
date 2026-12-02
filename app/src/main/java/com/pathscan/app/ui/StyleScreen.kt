@@ -83,6 +83,11 @@ fun StyleScreen(
             Toggle("Vibrate on critical", "A short buzz when a dashboard value enters its critical range", behavior.vibrateOnCritical) { v ->
                 onBehaviorChange { it.copy(vibrateOnCritical = v) }
             }
+            Toggle(
+                "Remember modules per vehicle",
+                "Save each vehicle's module list by VIN and reload it on connect instead of rescanning; codes are re-read fresh",
+                behavior.rememberModules,
+            ) { v -> onBehaviorChange { it.copy(rememberModules = v) } }
         }
 
         GlassCard(Modifier.fillMaxWidth()) {

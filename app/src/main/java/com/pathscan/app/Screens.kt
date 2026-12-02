@@ -460,6 +460,23 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                     OutlinedButton(onClick = { shareText(context, "pathscan-report", controller.reportText()) }, enabled = state.scannedAt != null) { Text("Share") }
                 }
             }
+            if (state.modules.isNotEmpty()) {
+                Section("Remembered modules") {
+                    Text(
+                        "This vehicle's module list is saved by VIN, so you don't rescan every time — on connect it loads " +
+                            "from memory and the codes are re-read automatically. Topology is remembered; fault codes are " +
+                            "always read fresh.",
+                        style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                    )
+                    if (state.cached) {
+                        Text("Loaded from memory — refreshing codes…", style = MaterialTheme.typography.bodySmall, color = Tokens.Warning)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlowButton("Refresh codes", enabled = busy == null, onClick = { controller.refreshModuleCodes() })
+                        OutlinedButton(onClick = { controller.forgetRememberedModules() }, enabled = busy == null) { Text("Forget") }
+                    }
+                }
+            }
             state.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
             val configState by controller.config.collectAsStateWithLifecycle()
             val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->

@@ -87,6 +87,71 @@ class SettingsStore(context: Context) {
         }
     }
 
+    /**
+     * Remembers which modules a vehicle has, keyed by VIN, so the slow discovery sweep is not
+     * repeated on every connect. Only the fixed topology is stored (bus, address, how to talk to
+     * it, its identity labels) — never fault codes, which are read fresh. A module with no VIN is
+     * not remembered.
+     */
+    fun saveModules(vin: String, modules: List<com.pathscan.core.ModuleScanner.Module>) {
+        if (vin.isBlank()) return
+        val arr = JSONArray()
+        modules.forEach { m ->
+            arr.put(JSONObject().apply {
+                put("bus", m.bus.name)
+                put("address", m.address)
+                m.responseId?.let { put("resp", it) }
+                put("init", m.initMethod)
+                m.identification?.let { put("ident", it) }
+                m.make?.let { put("make", it) }
+                put("canBus", m.canBus.name)
+                put("nissan", m.nissanSession)
+                m.dtcService?.let { put("dtcSvc", it.name) }
+                val ids = m.config?.identity.orEmpty()
+                if (ids.isNotEmpty()) put("identity", JSONArray().apply {
+                    ids.forEach { put(JSONObject().apply { put("did", it.did); put("name", it.name); put("decoded", it.decoded); put("std", it.standard) }) }
+                })
+            })
+        }
+        prefs.edit { putString("modules.$vin", arr.toString()) }
+    }
+
+    /** The remembered modules for [vin] (topology only, faults empty), or empty if none stored. */
+    fun savedModules(vin: String): List<com.pathscan.core.ModuleScanner.Module> {
+        val raw = prefs.getString("modules.$vin", null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                val bus = enumOrNull<com.pathscan.core.ModuleScanner.Bus>(o.optString("bus")) ?: return@mapNotNull null
+                val identity = o.optJSONArray("identity")?.let { ia ->
+                    (0 until ia.length()).map { j ->
+                        val d = ia.getJSONObject(j)
+                        com.pathscan.core.DidValue(d.getInt("did"), d.getString("name"), IntArray(0), d.getString("decoded"), d.optBoolean("std", true))
+                    }
+                }.orEmpty()
+                com.pathscan.core.ModuleScanner.Module(
+                    bus = bus,
+                    address = o.getInt("address"),
+                    responseId = if (o.has("resp")) o.getInt("resp") else null,
+                    initMethod = o.optString("init", "ISO-TP"),
+                    identification = o.optString("ident").ifBlank { null },
+                    dtcs = emptyList(),
+                    dtcNote = "not read yet (remembered module)",
+                    dtcService = enumOrNull<com.pathscan.core.ModuleScanner.DtcService>(o.optString("dtcSvc")),
+                    nissanSession = o.optBoolean("nissan", false),
+                    make = o.optString("make").ifBlank { null },
+                    canBus = enumOr(o.optString("canBus"), com.pathscan.core.CanBus.HS),
+                    config = if (identity.isEmpty()) null else com.pathscan.core.VehicleConfig(identity, emptyMap()),
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun forgetModules(vin: String) = prefs.edit { remove("modules.$vin") }
+
     fun updatePages(transform: (List<DashPage>) -> List<DashPage>) {
         val next = transform(_pages.value)
         _pages.value = next
@@ -147,6 +212,7 @@ class SettingsStore(context: Context) {
                 autoStartLive = o.optBoolean("autoStartLive", d.autoStartLive),
                 vibrateOnCritical = o.optBoolean("vibrate", d.vibrateOnCritical),
                 activeMode = o.optBoolean("activeMode", d.activeMode),
+                rememberModules = o.optBoolean("rememberModules", d.rememberModules),
                 lastAdapterAddress = o.optString("lastAddress").ifBlank { null },
                 lastAdapterName = o.optString("lastName").ifBlank { null },
             )
@@ -161,6 +227,7 @@ class SettingsStore(context: Context) {
         put("autoStartLive", b.autoStartLive)
         put("vibrate", b.vibrateOnCritical)
         put("activeMode", b.activeMode)
+        put("rememberModules", b.rememberModules)
         b.lastAdapterAddress?.let { put("lastAddress", it) }
         b.lastAdapterName?.let { put("lastName", it) }
     }
@@ -271,6 +338,8 @@ data class Behavior(
     val vibrateOnCritical: Boolean = true,
     /** Opt-in: allow bidirectional writes/actuation (config edits, output tests, routines). */
     val activeMode: Boolean = false,
+    /** Remember each vehicle's module list by VIN and reload it on connect instead of rescanning. */
+    val rememberModules: Boolean = true,
     val lastAdapterAddress: String? = null,
     val lastAdapterName: String? = null,
 )
