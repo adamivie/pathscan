@@ -53,6 +53,17 @@ jobs:
           PATHSCAN_KEY_PASSWORD: ${{ secrets.PATHSCAN_KEY_PASSWORD }}
         run: ./gradlew :core:test :app:lintRelease :app:assembleRelease --console=plain
 
+      # Renders key screens on the JVM (Robolectric) so UI changes can be reviewed as images.
+      - name: Render screenshots
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: app/build/screenshots/
+          if-no-files-found: warn
+
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk "PathScan-${{ github.run_number }}.apk"
 
