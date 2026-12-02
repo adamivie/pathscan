@@ -1,6 +1,8 @@
 package com.pathscan.app
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -124,6 +126,23 @@ private fun AppRoot(controller: ScannerController, settings: SettingsStore, keep
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         bluetoothGranted.value = granted
     }
+    val bluetoothAdapter = remember { context.getSystemService(BluetoothManager::class.java)?.adapter }
+    var bluetoothOn by remember { mutableStateOf(bluetoothAdapter?.isEnabled == true) }
+    val enableLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        bluetoothOn = bluetoothAdapter?.isEnabled == true
+    }
+    val bondedDevices: () -> List<BluetoothDevice> = {
+        if (!hasBluetoothPermission(context)) emptyList()
+        else try {
+            bluetoothAdapter?.bondedDevices?.toList().orEmpty()
+        } catch (e: SecurityException) {
+            emptyList()
+        }
+    }
+    // Reconnect to the remembered adapter once per app start.
+    LaunchedEffect(bluetoothGranted.value, bluetoothOn) {
+        if (bluetoothGranted.value && bluetoothOn) controller.autoConnect(bondedDevices())
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -134,9 +153,9 @@ private fun AppRoot(controller: ScannerController, settings: SettingsStore, keep
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.35f)),
                     title = {
                         Column {
-                            Text(if (showStyle) "Style" else "PathScan", fontWeight = FontWeight.Bold)
+                            Text(if (showStyle) "Settings" else "PathScan", fontWeight = FontWeight.Bold)
                             Text(
-                                if (showStyle) "Make it yours" else statusLine(connection),
+                                if (showStyle) "Look and behavior" else statusLine(connection),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -151,7 +170,7 @@ private fun AppRoot(controller: ScannerController, settings: SettingsStore, keep
                         IconButton(onClick = { showStyle = !showStyle }) {
                             Icon(
                                 if (showStyle) Icons.Filled.Check else Icons.Filled.Settings,
-                                contentDescription = if (showStyle) "Done" else "Style",
+                                contentDescription = if (showStyle) "Done" else "Settings",
                                 tint = if (showStyle) style.accent else MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -208,7 +227,12 @@ private fun AppRoot(controller: ScannerController, settings: SettingsStore, keep
             when (target) {
                 "style" -> {
                     val current by settings.style.collectAsStateWithLifecycle()
-                    StyleScreen(current, onChange = settings::updateStyle, modifier = modifier)
+                    val behavior by settings.behavior.collectAsStateWithLifecycle()
+                    StyleScreen(
+                        current, onChange = settings::updateStyle,
+                        behavior = behavior, onBehaviorChange = settings::updateBehavior,
+                        modifier = modifier,
+                    )
                 }
                 Tab.CONNECT -> ConnectScreen(
                     controller = controller,
@@ -220,14 +244,13 @@ private fun AppRoot(controller: ScannerController, settings: SettingsStore, keep
                         }
                     },
                     openBluetoothSettings = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-                    bondedDevices = {
-                        if (!hasBluetoothPermission(context)) emptyList()
-                        else try {
-                            context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.toList().orEmpty()
-                        } catch (e: SecurityException) {
-                            emptyList()
-                        }
+                    bondedDevices = bondedDevices,
+                    bluetoothOn = bluetoothOn,
+                    requestBluetoothOn = {
+                        bluetoothOn = bluetoothAdapter?.isEnabled == true
+                        if (!bluetoothOn) enableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
                     },
+                    lastAdapter = settings.behavior.collectAsStateWithLifecycle().value,
                     modifier = modifier,
                 )
                 Tab.ENGINE -> EngineScreen(controller, connection, modifier)

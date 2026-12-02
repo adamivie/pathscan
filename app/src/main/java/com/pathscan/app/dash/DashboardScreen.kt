@@ -109,6 +109,26 @@ fun DashboardScreen(
         store.updatePages { list -> list.map { if (it.id == pageId) transform(it) else it } }
 
     val vehicleReady = connection is ScannerController.Connection.Connected && connection.protocol != null
+    val behavior by store.behavior.collectAsStateWithLifecycle()
+
+    // Start live data on its own once the vehicle is connected (and again after a reconnect).
+    LaunchedEffect(vehicleReady, behavior.autoStartLive) {
+        if (vehicleReady && behavior.autoStartLive && !controller.live.value.running && controller.busy.value == null) {
+            controller.startLive()
+        }
+    }
+
+    // One buzz each time a widget on this page enters its critical range.
+    val criticalIds = currentPage?.widgets.orEmpty().filter { spec ->
+        val metric = Metrics.get(spec.key)
+        val v = live.values[spec.key]
+        metric != null && v != null && spec.status(v, metric).level == Level.CRITICAL
+    }.map { it.id }.toSet()
+    var lastCritical by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(criticalIds) {
+        if (live.running && (criticalIds - lastCritical).isNotEmpty()) controller.vibrateAlert()
+        lastCritical = criticalIds
+    }
 
     Column(modifier) {
         ControlStrip(

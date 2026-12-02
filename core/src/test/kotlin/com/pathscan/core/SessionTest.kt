@@ -198,6 +198,25 @@ class SessionTest {
     }
 
     @Test
+    fun `a dropped adapter is reported once, a deliberate close is not`(): Unit = runBlocking {
+        withTimeout(10_000) {
+            val lost = java.util.concurrent.atomic.AtomicInteger()
+            val dropped = FakeElm(KLineNissan())
+            ElmLink(dropped, ProtocolLog(), scope, onLost = { lost.incrementAndGet() })
+            dropped.close() // the transport ends on its own, as when Bluetooth drops
+            while (lost.get() == 0) delay(10)
+            delay(100)
+            assertEquals(1, lost.get())
+
+            val closedCount = java.util.concurrent.atomic.AtomicInteger()
+            val link = ElmLink(FakeElm(KLineNissan()), ProtocolLog(), scope, onLost = { closedCount.incrementAndGet() })
+            link.close()
+            delay(200)
+            assertEquals(0, closedCount.get())
+        }
+    }
+
+    @Test
     fun `policy violations never reach the adapter`(): Unit = runBlocking {
         withTimeout(10_000) {
             val (fake, obd) = session(KLineNissan())

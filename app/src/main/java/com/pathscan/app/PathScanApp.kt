@@ -12,6 +12,6 @@ class PathScanApp : Application() {
     override fun onCreate() {
         super.onCreate()
         settings = SettingsStore(this)
-        controller = ScannerController(this)
+        controller = ScannerController(this, settings)
     }
 }

@@ -62,6 +62,8 @@ class ElmLink(
     val log: ProtocolLog,
     scope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Called once if the stream ends or fails on its own (not after [close]). */
+    private val onLost: (() -> Unit)? = null,
 ) {
     private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
     private val mutex = Mutex()
@@ -80,8 +82,10 @@ class ElmLink(
                 if (n > 0) incoming.trySend(buffer.copyOf(n))
             }
             incoming.close(AdapterDisconnectedException(null))
+            if (!closed) onLost?.invoke()
         } catch (e: Exception) {
             incoming.close(AdapterDisconnectedException(e))
+            if (!closed && e !is kotlinx.coroutines.CancellationException) onLost?.invoke()
         }
     }
 

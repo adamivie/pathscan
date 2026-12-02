@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,7 +46,7 @@ import kotlinx.coroutines.withContext
  * Owns the adapter connection and runs one diagnostic operation at a time.
  * All state is exposed as flows for the Compose UI.
  */
-class ScannerController(private val context: Context) {
+class ScannerController(private val context: Context, private val settings: SettingsStore) {
 
     sealed interface Connection {
         data object Disconnected : Connection
@@ -111,30 +112,86 @@ class ScannerController(private val context: Context) {
 
     // ------------------------------------------------------------------ connection
 
-    @SuppressLint("MissingPermission") // the UI only calls this after the permission is granted
+    /** The adapter connected most recently in this process, for automatic reconnects. */
+    private var lastDevice: BluetoothDevice? = null
+    /** Set when the user disconnects on purpose, so a closed link is not "reconnected". */
+    private var userDisconnected = false
+    private var autoConnectTried = false
+    private var reconnectJob: Job? = null
+
     fun connect(device: BluetoothDevice) {
         if (_connection.value !is Connection.Disconnected) return
+        reconnectJob?.cancel()
+        connectJob = scope.launch { doConnect(device, announceFailure = true) }
+    }
+
+    /**
+     * Connects to the remembered adapter once per app start, if the user allows it and the
+     * adapter is still paired.
+     */
+    fun autoConnect(bonded: List<BluetoothDevice>) {
+        if (autoConnectTried) return
+        autoConnectTried = true
+        val b = settings.behavior.value
+        val address = b.lastAdapterAddress ?: return
+        if (!b.autoConnect || _connection.value !is Connection.Disconnected) return
+        val device = bonded.firstOrNull { it.address == address } ?: return
+        log.info("auto-connecting to the last adapter")
+        connect(device)
+    }
+
+    @SuppressLint("MissingPermission") // only reached after the UI has the permission
+    private suspend fun doConnect(device: BluetoothDevice, announceFailure: Boolean): Boolean {
         val name = deviceName(device)
         _connection.value = Connection.Connecting(name)
         log.info("connecting to $name (${device.address})")
-        connectJob = scope.launch {
-            try {
-                val transport = withContext(Dispatchers.IO) { BluetoothTransport.connect(device) }
-                val l = ElmLink(transport, log, scope)
-                val session = ObdSession(l)
-                link = l
-                obd = session
-                scanner = ModuleScanner(session)
-                val info = session.initializeAdapter()
-                _connection.value = Connection.Connected(name, info, null, null, null)
-                attachVehicle()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log.error("connect failed: ${e.message}")
-                teardown()
-                say("Could not connect to $name: ${e.message}")
+        userDisconnected = false
+        return try {
+            val transport = withContext(Dispatchers.IO) { BluetoothTransport.connect(device) }
+            val l = ElmLink(transport, log, scope, onLost = { scope.launch { onLinkLost() } })
+            val session = ObdSession(l)
+            link = l
+            obd = session
+            scanner = ModuleScanner(session)
+            val info = session.initializeAdapter()
+            _connection.value = Connection.Connected(name, info, null, null, null)
+            lastDevice = device
+            settings.updateBehavior { it.copy(lastAdapterAddress = device.address, lastAdapterName = name) }
+            attachVehicle()
+            true
+        } catch (e: CancellationException) {
+            teardown()
+            throw e
+        } catch (e: Exception) {
+            log.error("connect failed: ${e.message}")
+            teardown()
+            if (announceFailure) say("Could not connect to $name: ${e.message}")
+            false
+        }
+    }
+
+    /** The Bluetooth link ended without the user asking (adapter unplugged, out of range...). */
+    private fun onLinkLost(wasLive: Boolean = _live.value.running) {
+        if (userDisconnected || link == null) return
+        log.error("adapter connection lost")
+        job?.cancel()
+        teardown()
+        say("Adapter connection lost")
+        val device = lastDevice ?: return
+        if (!settings.behavior.value.autoReconnect) return
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            for (wait in longArrayOf(2_000, 5_000, 10_000)) {
+                delay(wait)
+                if (userDisconnected || _connection.value !is Connection.Disconnected) return@launch
+                log.info("reconnecting…")
+                if (doConnect(device, announceFailure = false)) {
+                    say("Reconnected")
+                    if (wasLive) startLive()
+                    return@launch
+                }
             }
+            say("Could not reconnect. Check the adapter and tap it on the Connect tab.")
         }
     }
 
@@ -162,6 +219,8 @@ class ScannerController(private val context: Context) {
     }
 
     fun disconnect() {
+        userDisconnected = true
+        reconnectJob?.cancel()
         connectJob?.cancel()
         job?.cancel()
         teardown()
@@ -243,7 +302,7 @@ class ScannerController(private val context: Context) {
      */
     fun startLive() {
         if (_live.value.running) return
-        runOp("Live data") { session, _ ->
+        runOp(LIVE_LABEL) { session, _ ->
             val supported = session.primaryEcu?.let { session.supportedPids[it] }.orEmpty()
             _live.update { it.copy(running = true, sweepToken = System.currentTimeMillis(), rateHz = 0.0) }
             var lastVoltage = 0L
@@ -336,17 +395,22 @@ class ScannerController(private val context: Context) {
         val session = obd
         val sc = scanner
         if (session == null || sc == null) return say("Connect to the adapter first")
-        if (job?.isActive == true) return say("Busy: ${_busy.value?.label ?: "working"}")
+        val running = job
+        // Live data yields to any other operation instead of reporting "busy".
+        val preempt = running?.isActive == true && _live.value.running && label != LIVE_LABEL
+        if (running?.isActive == true && !preempt) return say("Busy: ${_busy.value?.label ?: "working"}")
         job = scope.launch {
+            if (preempt) {
+                log.info("stopping live data for: $label")
+                running?.cancelAndJoin()
+            }
             _busy.value = Busy(label)
             try {
                 block(session, sc)
             } catch (e: CancellationException) {
                 log.info("$label cancelled")
             } catch (e: AdapterDisconnectedException) {
-                log.error("adapter connection lost")
-                teardown()
-                say("Adapter connection lost")
+                onLinkLost(wasLive = label == LIVE_LABEL)
             } catch (e: CommandPolicy.Violation) {
                 say(e.message ?: "Request refused by safety policy")
             } catch (e: VehicleNotConnectedException) {
@@ -423,7 +487,21 @@ class ScannerController(private val context: Context) {
         ).joinToString("\n")
     }
 
+    /** One short buzz, used when a dashboard value goes critical. */
+    fun vibrateAlert() {
+        if (!settings.behavior.value.vibrateOnCritical) return
+        val effect = android.os.VibrationEffect.createWaveform(longArrayOf(0, 120, 80, 120), -1)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator?.vibrate(effect)
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(android.os.Vibrator::class.java)?.vibrate(effect)
+        }
+    }
+
     companion object {
+        private const val LIVE_LABEL = "Live data"
+
         fun hex(v: Int): String = if (v > 0xFF) "%03X".format(v) else "%02X".format(v)
 
         @SuppressLint("MissingPermission")

@@ -23,6 +23,9 @@ class SettingsStore(context: Context) {
     private val _style = MutableStateFlow(loadStyle())
     val style: StateFlow<AppStyle> = _style.asStateFlow()
 
+    private val _behavior = MutableStateFlow(loadBehavior())
+    val behavior: StateFlow<Behavior> = _behavior.asStateFlow()
+
     private val _pages = MutableStateFlow(loadPages())
     val pages: StateFlow<List<DashPage>> = _pages.asStateFlow()
 
@@ -30,6 +33,12 @@ class SettingsStore(context: Context) {
         val next = transform(_style.value)
         _style.value = next
         prefs.edit { putString(KEY_STYLE, styleToJson(next).toString()) }
+    }
+
+    fun updateBehavior(transform: (Behavior) -> Behavior) {
+        val next = transform(_behavior.value)
+        _behavior.value = next
+        prefs.edit { putString(KEY_BEHAVIOR, behaviorToJson(next).toString()) }
     }
 
     fun updatePages(transform: (List<DashPage>) -> List<DashPage>) {
@@ -77,6 +86,35 @@ class SettingsStore(context: Context) {
         put("imperial", s.imperial)
         put("uiFont", s.uiFont.name)
         put("numberFont", s.numberFont.name)
+    }
+
+    // ---------------------------------------------------------------- behavior
+
+    private fun loadBehavior(): Behavior {
+        val raw = prefs.getString(KEY_BEHAVIOR, null) ?: return Behavior()
+        return try {
+            val o = JSONObject(raw)
+            val d = Behavior()
+            Behavior(
+                autoConnect = o.optBoolean("autoConnect", d.autoConnect),
+                autoReconnect = o.optBoolean("autoReconnect", d.autoReconnect),
+                autoStartLive = o.optBoolean("autoStartLive", d.autoStartLive),
+                vibrateOnCritical = o.optBoolean("vibrate", d.vibrateOnCritical),
+                lastAdapterAddress = o.optString("lastAddress").ifBlank { null },
+                lastAdapterName = o.optString("lastName").ifBlank { null },
+            )
+        } catch (e: Exception) {
+            Behavior()
+        }
+    }
+
+    private fun behaviorToJson(b: Behavior) = JSONObject().apply {
+        put("autoConnect", b.autoConnect)
+        put("autoReconnect", b.autoReconnect)
+        put("autoStartLive", b.autoStartLive)
+        put("vibrate", b.vibrateOnCritical)
+        b.lastAdapterAddress?.let { put("lastAddress", it) }
+        b.lastAdapterName?.let { put("lastName", it) }
     }
 
     // ---------------------------------------------------------------- dashboards
@@ -160,6 +198,7 @@ class SettingsStore(context: Context) {
     companion object {
         private const val KEY_STYLE = "style.v1"
         private const val KEY_PAGES = "dash.v1"
+        private const val KEY_BEHAVIOR = "behavior.v1"
 
         private inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
             enumOrNull<E>(name) ?: fallback
@@ -171,3 +210,17 @@ class SettingsStore(context: Context) {
             if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
     }
 }
+
+/** How the app behaves (as opposed to how it looks). */
+data class Behavior(
+    /** Connect to the last adapter when the app opens. */
+    val autoConnect: Boolean = true,
+    /** Try to reconnect if the adapter link drops unexpectedly. */
+    val autoReconnect: Boolean = true,
+    /** Start live data when the Dash is shown and the vehicle is connected. */
+    val autoStartLive: Boolean = true,
+    /** Vibrate when a dashboard value enters its critical range. */
+    val vibrateOnCritical: Boolean = true,
+    val lastAdapterAddress: String? = null,
+    val lastAdapterName: String? = null,
+)
