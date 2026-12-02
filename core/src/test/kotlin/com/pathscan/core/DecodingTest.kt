@@ -247,4 +247,22 @@ class DecodingTest {
         assertTrue(J1939.parseDm1(0, Hex.parse("00 FF 00 00 00 00 FF FF"))!!.faults.isEmpty())
         assertNull(J1939.parseLine("7E8 03 41 05 80"))
     }
+
+    @Test
+    fun `config DID decoding`() {
+        val part = ConfigDids.decode(0xF187, "DG9T-14D003-AB".map { it.code }.toIntArray())
+        assertEquals("Spare part number", part.name)
+        assertEquals("DG9T-14D003-AB", part.decoded)
+        assertTrue(part.standard)
+        // 4-byte BCD programming date.
+        assertEquals("2013-04-20", ConfigDids.decode(0xF199, Hex.parse("20 13 04 20")).decoded)
+        // 3-byte BCD date.
+        assertEquals("2013-04-20", ConfigDids.bcdDate(Hex.parse("13 04 20")))
+        // Non-standard DID falls back to hex and is flagged non-standard.
+        val raw = ConfigDids.decode(0xDE00, Hex.parse("01 FF 20"))
+        assertFalse(raw.standard)
+        assertEquals("01 FF 20", raw.decoded)
+        // Garbage date returns null rather than a wrong date.
+        assertNull(ConfigDids.bcdDate(Hex.parse("AB CD EF 12")))
+    }
 }

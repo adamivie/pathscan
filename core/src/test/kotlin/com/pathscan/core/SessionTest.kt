@@ -269,6 +269,23 @@ class SessionTest {
     }
 
     @Test
+    fun `module scan reads and decodes standardized identity data`(): Unit = runBlocking {
+        withTimeout(30_000) {
+            val (_, obd) = session(CanVehicle())
+            obd.initializeAdapter()
+            obd.connectVehicle()
+            val result = ModuleScanner(obd).scanCan(listOf(0x743), onProgress = {})
+            val config = result.modules.single().config!!
+            val byName = config.identity.associate { it.name to it.decoded }
+            assertEquals("DG9T-14D003-AB", byName["Spare part number"])
+            assertEquals("2013-04-20", byName["Programming date"])
+            assertEquals("RCM", byName["Module name"])
+            // All decoded fields are standardized (no proprietary bytes invented).
+            assertTrue(config.identity.all { it.standard })
+        }
+    }
+
+    @Test
     fun `policy violations never reach the adapter`(): Unit = runBlocking {
         withTimeout(10_000) {
             val (fake, obd) = session(KLineNissan())

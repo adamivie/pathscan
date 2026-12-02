@@ -524,6 +524,7 @@ class ScannerController(private val context: Context, private val settings: Sett
             appendLine("  ${mod.label} — ${mod.roleGuess} — ${mod.initMethod}")
             if (mod.nissanSession) appendLine("    Nissan diagnostic session (10 C0): accepted")
             mod.identification?.let { appendLine("    id: $it") }
+            mod.config?.identity?.forEach { appendLine("    ${it.name}: ${it.decoded}") }
             appendLine("    ${mod.dtcNote}")
             mod.exchanges.forEach { appendLine("    $it") }
             if (mod.dtcService != null && mod.faults.isEmpty()) appendLine("    No fault codes")
