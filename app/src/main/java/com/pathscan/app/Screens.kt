@@ -41,13 +41,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import android.content.ClipData
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.clickable
+import com.pathscan.app.dash.GlowButton
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pathscan.app.ui.GlassCard
 import com.pathscan.core.Dtc
@@ -86,7 +94,9 @@ private fun NeedsVehicle(connection: Conn, modifier: Modifier, content: @Composa
 
 @Composable
 private fun DtcRow(dtc: Dtc, description: String, extra: String? = null) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    var open by remember { mutableStateOf(false) }
+    if (open) DtcActions(dtc, description) { open = false }
+    Column(Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(dtc.displayCode, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Spacer(Modifier.width(12.dp))
@@ -94,6 +104,39 @@ private fun DtcRow(dtc: Dtc, description: String, extra: String? = null) {
         }
         if (extra != null) Text(extra, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+/** Tap a code: copy it, or look it up on the web (the search sends only the code and "Nissan"). */
+@Composable
+private fun DtcActions(dtc: Dtc, description: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(dtc.displayCode) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(description)
+                Text("${dtc.system} code" + if (dtc.isGeneric) " (standard SAE meaning)" else " (manufacturer-specific)", style = MaterialTheme.typography.bodySmall)
+                dtc.status?.let { Text("Status byte ${ScannerController.hex(it)}", style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val q = Uri.encode("${dtc.code} Nissan")
+                context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.google.com/search?q=$q".toUri()))
+                onDismiss()
+            }) { Text("Search the web") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                val text = "${dtc.displayCode} $description"
+                scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(dtc.displayCode, text))) }
+                onDismiss()
+            }) { Text("Copy") }
+        },
+    )
 }
 
 @Composable
@@ -134,6 +177,9 @@ fun ConnectScreen(
     requestPermission: () -> Unit,
     openBluetoothSettings: () -> Unit,
     bondedDevices: () -> List<BluetoothDevice>,
+    bluetoothOn: Boolean,
+    requestBluetoothOn: () -> Unit,
+    lastAdapter: Behavior,
     modifier: Modifier,
 ) {
     Column(
@@ -160,6 +206,21 @@ fun ConnectScreen(
             }
             is ScannerController.Connection.Connecting -> Text("Connecting to ${connection.deviceName}…")
             ScannerController.Connection.Disconnected -> {
+                if (permissionGranted && !bluetoothOn) {
+                    Section("Bluetooth is off") {
+                        Text("Turn Bluetooth on to reach the OBDLink.")
+                        GlowButton("Turn on Bluetooth", enabled = true, onClick = requestBluetoothOn)
+                    }
+                }
+                val remembered = lastAdapter.lastAdapterAddress?.let { addr ->
+                    if (permissionGranted && bluetoothOn) bondedDevices().firstOrNull { it.address == addr } else null
+                }
+                if (remembered != null) {
+                    Section("Last adapter") {
+                        Text(lastAdapter.lastAdapterName ?: remembered.address, style = MaterialTheme.typography.bodyLarge)
+                        GlowButton("Reconnect", enabled = true, onClick = { controller.connect(remembered) })
+                    }
+                }
                 if (!permissionGranted) {
                     Section("Bluetooth permission needed") {
                         Text("PathScan needs permission to talk to your paired OBDLink. It does not scan for or locate other devices.")

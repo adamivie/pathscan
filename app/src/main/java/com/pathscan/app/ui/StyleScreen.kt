@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pathscan.app.Behavior
 import com.pathscan.app.dash.DashWidget
 import com.pathscan.app.dash.LiveState
 import com.pathscan.app.dash.Metrics
@@ -55,12 +56,34 @@ import kotlin.math.sin
 
 /** Everything about the look, with a live animated preview at the top. */
 @Composable
-fun StyleScreen(style: AppStyle, onChange: ((AppStyle) -> AppStyle) -> Unit, modifier: Modifier) {
+fun StyleScreen(
+    style: AppStyle,
+    onChange: ((AppStyle) -> AppStyle) -> Unit,
+    behavior: Behavior,
+    onBehaviorChange: ((Behavior) -> Behavior) -> Unit,
+    modifier: Modifier,
+) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         StylePreview()
+
+        GlassCard(Modifier.fillMaxWidth()) {
+            Heading("Behavior")
+            Toggle("Connect automatically", "Reconnect to ${behavior.lastAdapterName ?: "the last adapter"} when the app opens", behavior.autoConnect) { v ->
+                onBehaviorChange { it.copy(autoConnect = v) }
+            }
+            Toggle("Reconnect if the link drops", "Retry a few times and resume live data", behavior.autoReconnect) { v ->
+                onBehaviorChange { it.copy(autoReconnect = v) }
+            }
+            Toggle("Start live data on the Dash", "Begins as soon as the vehicle is connected", behavior.autoStartLive) { v ->
+                onBehaviorChange { it.copy(autoStartLive = v) }
+            }
+            Toggle("Vibrate on critical", "A short buzz when a dashboard value enters its critical range", behavior.vibrateOnCritical) { v ->
+                onBehaviorChange { it.copy(vibrateOnCritical = v) }
+            }
+        }
 
         GlassCard(Modifier.fillMaxWidth()) {
             Heading("Backdrop")
@@ -177,6 +200,7 @@ fun StyleScreen(style: AppStyle, onChange: ((AppStyle) -> AppStyle) -> Unit, mod
         }
 
         TextButton(onClick = { onChange { AppStyle() } }) { Text("Reset look to defaults") }
+        Text("Fonts: Inter, Orbitron, Rajdhani, Exo 2, Audiowide and Share Tech Mono are used under the SIL Open Font License.", style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
         Spacer(Modifier.height(24.dp))
     }
 }

@@ -124,6 +124,10 @@ class ScreenshotTest {
     }
 
     @Test fun style() = shoot("style-screen", AppStyle(backdrop = Backdrop.GRAPHITE)) {
-        StyleScreen(AppStyle(backdrop = Backdrop.GRAPHITE), onChange = {}, modifier = Modifier.fillMaxSize())
+        StyleScreen(
+            AppStyle(backdrop = Backdrop.GRAPHITE), onChange = {},
+            behavior = Behavior(lastAdapterName = "OBDLink MX+ 60502"), onBehaviorChange = {},
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }

@@ -2,15 +2,25 @@
 <incidents format="6" by="lint 8.12.0" type="partial_results">
     <map id="UnsafeImplicitIntentLaunch">
             <map id="actionsSent">
+                    <map id="android.intent.action.VIEW (used to start an activity)">
+                        <location id="0"
+                            file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/Screens.kt"
+                            line="128"
+                            column="39"
+                            startOffset="5621"
+                            endLine="128"
+                            endColumn="111"
+                            endOffset="5693"/>
+                    </map>
                     <map id="android.settings.BLUETOOTH_SETTINGS (used to start an activity)">
                         <location id="0"
                             file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/MainActivity.kt"
-                            line="222"
+                            line="246"
                             column="69"
-                            startOffset="9906"
-                            endLine="222"
+                            startOffset="11106"
+                            endLine="246"
                             endColumn="111"
-                            endOffset="9948"/>
+                            endOffset="11148"/>
                     </map>
             </map>
     </map>

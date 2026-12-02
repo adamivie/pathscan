@@ -11,17 +11,17 @@
             priority="0">
             <range
                 file="${:app*release*MAIN*sourceProvider*0*manifest*0}"
-                startOffset="862"
-                endOffset="882"/>
+                startOffset="1023"
+                endOffset="1043"/>
         </fix-replace>
         <location
             file="${:app*release*MAIN*sourceProvider*0*manifest*0}"
-            line="18"
+            line="21"
             column="9"
-            startOffset="862"
-            endLine="18"
+            startOffset="1023"
+            endLine="21"
             endColumn="29"
-            endOffset="882"/>
+            endOffset="1043"/>
         <map>
             <condition minGE="31-∞"/>
         </map>

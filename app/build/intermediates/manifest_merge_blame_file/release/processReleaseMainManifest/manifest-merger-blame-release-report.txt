@@ -1,7 +1,7 @@
 1<?xml version="1.0" encoding="utf-8"?>
 2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 3    package="com.pathscan.app"
-4    android:versionCode="29936375"
+4    android:versionCode="29936386"
 5    android:versionName="0.2.local" >
 6
 7    <uses-sdk
@@ -26,146 +26,151 @@
 19        android:maxSdkVersion="30" />
 19-->/home/user/pathscan/app/src/main/AndroidManifest.xml:9:72-98
 20
-21    <uses-feature
-21-->/home/user/pathscan/app/src/main/AndroidManifest.xml:11:5-87
-22        android:name="android.hardware.bluetooth"
-22-->/home/user/pathscan/app/src/main/AndroidManifest.xml:11:19-60
-23        android:required="true" />
-23-->/home/user/pathscan/app/src/main/AndroidManifest.xml:11:61-84
-24
-25    <permission
-25-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:22:5-24:47
-26        android:name="com.pathscan.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
-26-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:23:9-81
-27        android:protectionLevel="signature" />
-27-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:24:9-44
-28
-29    <uses-permission android:name="com.pathscan.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
-29-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:26:5-97
-29-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:26:22-94
-30
-31    <application
-31-->/home/user/pathscan/app/src/main/AndroidManifest.xml:13:5-43:19
-32        android:name="com.pathscan.app.PathScanApp"
-32-->/home/user/pathscan/app/src/main/AndroidManifest.xml:14:9-36
-33        android:allowBackup="false"
-33-->/home/user/pathscan/app/src/main/AndroidManifest.xml:15:9-36
-34        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
-34-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:28:18-86
-35        android:dataExtractionRules="@xml/data_extraction_rules"
-35-->/home/user/pathscan/app/src/main/AndroidManifest.xml:16:9-65
-36        android:extractNativeLibs="false"
-37        android:fullBackupContent="false"
-37-->/home/user/pathscan/app/src/main/AndroidManifest.xml:17:9-42
-38        android:icon="@mipmap/ic_launcher"
-38-->/home/user/pathscan/app/src/main/AndroidManifest.xml:19:9-43
-39        android:label="@string/app_name"
-39-->/home/user/pathscan/app/src/main/AndroidManifest.xml:20:9-41
-40        android:supportsRtl="true"
-40-->/home/user/pathscan/app/src/main/AndroidManifest.xml:21:9-35
-41        android:theme="@style/Theme.PathScan" >
-41-->/home/user/pathscan/app/src/main/AndroidManifest.xml:22:9-46
-42        <activity
-42-->/home/user/pathscan/app/src/main/AndroidManifest.xml:24:9-32:20
-43            android:name="com.pathscan.app.MainActivity"
-43-->/home/user/pathscan/app/src/main/AndroidManifest.xml:25:13-41
-44            android:exported="true"
-44-->/home/user/pathscan/app/src/main/AndroidManifest.xml:26:13-36
-45            android:windowSoftInputMode="adjustResize" >
-45-->/home/user/pathscan/app/src/main/AndroidManifest.xml:27:13-55
-46            <intent-filter>
-46-->/home/user/pathscan/app/src/main/AndroidManifest.xml:28:13-31:29
-47                <action android:name="android.intent.action.MAIN" />
-47-->/home/user/pathscan/app/src/main/AndroidManifest.xml:29:17-69
-47-->/home/user/pathscan/app/src/main/AndroidManifest.xml:29:25-66
-48
-49                <category android:name="android.intent.category.LAUNCHER" />
-49-->/home/user/pathscan/app/src/main/AndroidManifest.xml:30:17-77
-49-->/home/user/pathscan/app/src/main/AndroidManifest.xml:30:27-74
-50            </intent-filter>
-51        </activity>
-52
-53        <provider
-54            android:name="androidx.core.content.FileProvider"
-54-->/home/user/pathscan/app/src/main/AndroidManifest.xml:35:13-62
-55            android:authorities="com.pathscan.app.files"
-55-->/home/user/pathscan/app/src/main/AndroidManifest.xml:36:13-57
-56            android:exported="false"
-56-->/home/user/pathscan/app/src/main/AndroidManifest.xml:37:13-37
-57            android:grantUriPermissions="true" >
-57-->/home/user/pathscan/app/src/main/AndroidManifest.xml:38:13-47
-58            <meta-data
-58-->/home/user/pathscan/app/src/main/AndroidManifest.xml:39:13-41:54
-59                android:name="android.support.FILE_PROVIDER_PATHS"
-59-->/home/user/pathscan/app/src/main/AndroidManifest.xml:40:17-67
-60                android:resource="@xml/file_paths" />
-60-->/home/user/pathscan/app/src/main/AndroidManifest.xml:41:17-51
-61        </provider>
-62        <provider
-62-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
-63            android:name="androidx.startup.InitializationProvider"
-63-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
-64            android:authorities="com.pathscan.app.androidx-startup"
-64-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
-65            android:exported="false" >
-65-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
-66            <meta-data
-66-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
-67                android:name="androidx.emoji2.text.EmojiCompatInitializer"
-67-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
-68                android:value="androidx.startup" />
-68-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
+21    <!-- Short buzz when a dashboard value goes critical (can be turned off in Settings). -->
+22    <uses-permission android:name="android.permission.VIBRATE" />
+22-->/home/user/pathscan/app/src/main/AndroidManifest.xml:12:5-66
+22-->/home/user/pathscan/app/src/main/AndroidManifest.xml:12:22-63
+23
+24    <uses-feature
+24-->/home/user/pathscan/app/src/main/AndroidManifest.xml:14:5-87
+25        android:name="android.hardware.bluetooth"
+25-->/home/user/pathscan/app/src/main/AndroidManifest.xml:14:19-60
+26        android:required="true" />
+26-->/home/user/pathscan/app/src/main/AndroidManifest.xml:14:61-84
+27
+28    <permission
+28-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:22:5-24:47
+29        android:name="com.pathscan.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+29-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:23:9-81
+30        android:protectionLevel="signature" />
+30-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:24:9-44
+31
+32    <uses-permission android:name="com.pathscan.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+32-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:26:5-97
+32-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:26:22-94
+33
+34    <application
+34-->/home/user/pathscan/app/src/main/AndroidManifest.xml:16:5-46:19
+35        android:name="com.pathscan.app.PathScanApp"
+35-->/home/user/pathscan/app/src/main/AndroidManifest.xml:17:9-36
+36        android:allowBackup="false"
+36-->/home/user/pathscan/app/src/main/AndroidManifest.xml:18:9-36
+37        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+37-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:28:18-86
+38        android:dataExtractionRules="@xml/data_extraction_rules"
+38-->/home/user/pathscan/app/src/main/AndroidManifest.xml:19:9-65
+39        android:extractNativeLibs="false"
+40        android:fullBackupContent="false"
+40-->/home/user/pathscan/app/src/main/AndroidManifest.xml:20:9-42
+41        android:icon="@mipmap/ic_launcher"
+41-->/home/user/pathscan/app/src/main/AndroidManifest.xml:22:9-43
+42        android:label="@string/app_name"
+42-->/home/user/pathscan/app/src/main/AndroidManifest.xml:23:9-41
+43        android:supportsRtl="true"
+43-->/home/user/pathscan/app/src/main/AndroidManifest.xml:24:9-35
+44        android:theme="@style/Theme.PathScan" >
+44-->/home/user/pathscan/app/src/main/AndroidManifest.xml:25:9-46
+45        <activity
+45-->/home/user/pathscan/app/src/main/AndroidManifest.xml:27:9-35:20
+46            android:name="com.pathscan.app.MainActivity"
+46-->/home/user/pathscan/app/src/main/AndroidManifest.xml:28:13-41
+47            android:exported="true"
+47-->/home/user/pathscan/app/src/main/AndroidManifest.xml:29:13-36
+48            android:windowSoftInputMode="adjustResize" >
+48-->/home/user/pathscan/app/src/main/AndroidManifest.xml:30:13-55
+49            <intent-filter>
+49-->/home/user/pathscan/app/src/main/AndroidManifest.xml:31:13-34:29
+50                <action android:name="android.intent.action.MAIN" />
+50-->/home/user/pathscan/app/src/main/AndroidManifest.xml:32:17-69
+50-->/home/user/pathscan/app/src/main/AndroidManifest.xml:32:25-66
+51
+52                <category android:name="android.intent.category.LAUNCHER" />
+52-->/home/user/pathscan/app/src/main/AndroidManifest.xml:33:17-77
+52-->/home/user/pathscan/app/src/main/AndroidManifest.xml:33:27-74
+53            </intent-filter>
+54        </activity>
+55
+56        <provider
+57            android:name="androidx.core.content.FileProvider"
+57-->/home/user/pathscan/app/src/main/AndroidManifest.xml:38:13-62
+58            android:authorities="com.pathscan.app.files"
+58-->/home/user/pathscan/app/src/main/AndroidManifest.xml:39:13-57
+59            android:exported="false"
+59-->/home/user/pathscan/app/src/main/AndroidManifest.xml:40:13-37
+60            android:grantUriPermissions="true" >
+60-->/home/user/pathscan/app/src/main/AndroidManifest.xml:41:13-47
+61            <meta-data
+61-->/home/user/pathscan/app/src/main/AndroidManifest.xml:42:13-44:54
+62                android:name="android.support.FILE_PROVIDER_PATHS"
+62-->/home/user/pathscan/app/src/main/AndroidManifest.xml:43:17-67
+63                android:resource="@xml/file_paths" />
+63-->/home/user/pathscan/app/src/main/AndroidManifest.xml:44:17-51
+64        </provider>
+65        <provider
+65-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:24:9-32:20
+66            android:name="androidx.startup.InitializationProvider"
+66-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:25:13-67
+67            android:authorities="com.pathscan.app.androidx-startup"
+67-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:26:13-68
+68            android:exported="false" >
+68-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:27:13-37
 69            <meta-data
-69-->[androidx.lifecycle:lifecycle-process:2.9.1] /root/.gradle/caches/8.14.3/transforms/a63232b7b897a620c357834dcfbefdb9/transformed/lifecycle-process-2.9.1/AndroidManifest.xml:29:13-31:52
-70                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
-70-->[androidx.lifecycle:lifecycle-process:2.9.1] /root/.gradle/caches/8.14.3/transforms/a63232b7b897a620c357834dcfbefdb9/transformed/lifecycle-process-2.9.1/AndroidManifest.xml:30:17-78
+69-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:29:13-31:52
+70                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+70-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:30:17-75
 71                android:value="androidx.startup" />
-71-->[androidx.lifecycle:lifecycle-process:2.9.1] /root/.gradle/caches/8.14.3/transforms/a63232b7b897a620c357834dcfbefdb9/transformed/lifecycle-process-2.9.1/AndroidManifest.xml:31:17-49
+71-->[androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:31:17-49
 72            <meta-data
-72-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
-73                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
-73-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+72-->[androidx.lifecycle:lifecycle-process:2.9.1] /root/.gradle/caches/8.14.3/transforms/a63232b7b897a620c357834dcfbefdb9/transformed/lifecycle-process-2.9.1/AndroidManifest.xml:29:13-31:52
+73                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+73-->[androidx.lifecycle:lifecycle-process:2.9.1] /root/.gradle/caches/8.14.3/transforms/a63232b7b897a620c357834dcfbefdb9/transformed/lifecycle-process-2.9.1/AndroidManifest.xml:30:17-78
 74                android:value="androidx.startup" />
-74-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
-75        </provider>
-76
-77        <receiver
-77-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
-78            android:name="androidx.profileinstaller.ProfileInstallReceiver"
-78-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
-79            android:directBootAware="false"
-79-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
-80            android:enabled="true"
-80-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
-81            android:exported="true"
-81-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
-82            android:permission="android.permission.DUMP" >
-82-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
-83            <intent-filter>
-83-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
-84                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
-84-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
-84-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
-85            </intent-filter>
+74-->[androidx.lifecycle:lifecycle-process:2.9.1] /root/.gradle/caches/8.14.3/transforms/a63232b7b897a620c357834dcfbefdb9/transformed/lifecycle-process-2.9.1/AndroidManifest.xml:31:17-49
+75            <meta-data
+75-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+76                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+76-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+77                android:value="androidx.startup" />
+77-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+78        </provider>
+79
+80        <receiver
+80-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+81            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+81-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+82            android:directBootAware="false"
+82-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+83            android:enabled="true"
+83-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+84            android:exported="true"
+84-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+85            android:permission="android.permission.DUMP" >
+85-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
 86            <intent-filter>
-86-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
-87                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
-87-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
-87-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+86-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+87                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+87-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+87-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
 88            </intent-filter>
 89            <intent-filter>
-89-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
-90                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
-90-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
-90-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+89-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+90                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+90-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+90-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
 91            </intent-filter>
 92            <intent-filter>
-92-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
-93                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
-93-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
-93-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+92-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+93                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+93-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+93-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
 94            </intent-filter>
-95        </receiver>
-96    </application>
-97
-98</manifest>
+95            <intent-filter>
+95-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+96                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+96-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+96-->[androidx.profileinstaller:profileinstaller:1.4.0] /root/.gradle/caches/8.14.3/transforms/fd80d5e10187cf7b56acc3832d311319/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+97            </intent-filter>
+98        </receiver>
+99    </application>
+100
+101</manifest>
