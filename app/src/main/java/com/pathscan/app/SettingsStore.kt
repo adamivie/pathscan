@@ -1,0 +1,173 @@
+package com.pathscan.app
+
+import android.content.Context
+import androidx.core.content.edit
+import com.pathscan.app.dash.DashPage
+import com.pathscan.app.dash.DashPresets
+import com.pathscan.app.dash.WidgetSpec
+import com.pathscan.app.dash.WidgetType
+import com.pathscan.app.ui.AppStyle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Persists the look and the dashboards as JSON in private preferences. Unknown or damaged
+ * values fall back to defaults field by field, so a bad entry never loses the rest.
+ */
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("pathscan", Context.MODE_PRIVATE)
+
+    private val _style = MutableStateFlow(loadStyle())
+    val style: StateFlow<AppStyle> = _style.asStateFlow()
+
+    private val _pages = MutableStateFlow(loadPages())
+    val pages: StateFlow<List<DashPage>> = _pages.asStateFlow()
+
+    fun updateStyle(transform: (AppStyle) -> AppStyle) {
+        val next = transform(_style.value)
+        _style.value = next
+        prefs.edit { putString(KEY_STYLE, styleToJson(next).toString()) }
+    }
+
+    fun updatePages(transform: (List<DashPage>) -> List<DashPage>) {
+        val next = transform(_pages.value)
+        _pages.value = next
+        prefs.edit { putString(KEY_PAGES, pagesToJson(next).toString()) }
+    }
+
+    // ---------------------------------------------------------------- style
+
+    private fun loadStyle(): AppStyle {
+        val raw = prefs.getString(KEY_STYLE, null) ?: return AppStyle()
+        return try {
+            val o = JSONObject(raw)
+            val d = AppStyle()
+            AppStyle(
+                backdrop = enumOr(o.optString("backdrop"), d.backdrop),
+                accentArgb = o.optLong("accent", d.accentArgb),
+                gradient = enumOr(o.optString("gradient"), d.gradient),
+                glow = o.optDouble("glow", d.glow.toDouble()).toFloat().coerceIn(0f, 1f),
+                glass = o.optDouble("glass", d.glass.toDouble()).toFloat().coerceIn(0.3f, 1f),
+                cornerRadius = o.optInt("corner", d.cornerRadius).coerceIn(0, 32),
+                animations = o.optBoolean("animations", d.animations),
+                needleSweep = o.optBoolean("needleSweep", d.needleSweep),
+                showPeak = o.optBoolean("showPeak", d.showPeak),
+                imperial = o.optBoolean("imperial", d.imperial),
+                uiFont = enumOr(o.optString("uiFont"), d.uiFont),
+                numberFont = enumOr(o.optString("numberFont"), d.numberFont),
+            )
+        } catch (e: Exception) {
+            AppStyle()
+        }
+    }
+
+    private fun styleToJson(s: AppStyle) = JSONObject().apply {
+        put("backdrop", s.backdrop.name)
+        put("accent", s.accentArgb)
+        put("gradient", s.gradient.name)
+        put("glow", s.glow.toDouble())
+        put("glass", s.glass.toDouble())
+        put("corner", s.cornerRadius)
+        put("animations", s.animations)
+        put("needleSweep", s.needleSweep)
+        put("showPeak", s.showPeak)
+        put("imperial", s.imperial)
+        put("uiFont", s.uiFont.name)
+        put("numberFont", s.numberFont.name)
+    }
+
+    // ---------------------------------------------------------------- dashboards
+
+    private fun loadPages(): List<DashPage> {
+        val raw = prefs.getString(KEY_PAGES, null) ?: return DashPresets.defaults()
+        return try {
+            val arr = JSONArray(raw)
+            val pages = (0 until arr.length()).mapNotNull { i -> pageFrom(arr.getJSONObject(i)) }
+            pages.ifEmpty { DashPresets.defaults() }
+        } catch (e: Exception) {
+            DashPresets.defaults()
+        }
+    }
+
+    private fun pageFrom(o: JSONObject): DashPage? {
+        val widgets = o.optJSONArray("widgets") ?: JSONArray()
+        return DashPage(
+            id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+            name = o.optString("name", "Page"),
+            widgets = (0 until widgets.length()).mapNotNull { widgetFrom(widgets.optJSONObject(it)) },
+        )
+    }
+
+    private fun widgetFrom(o: JSONObject?): WidgetSpec? {
+        o ?: return null
+        val type = enumOrNull<WidgetType>(o.optString("type")) ?: return null
+        if (!o.has("key") || !o.has("min") || !o.has("max")) return null
+        return WidgetSpec(
+            id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+            key = o.getInt("key"),
+            type = type,
+            wide = o.optBoolean("wide", false),
+            min = o.getDouble("min"),
+            max = o.getDouble("max"),
+            warnHigh = o.optNullableDouble("warnHigh"),
+            critHigh = o.optNullableDouble("critHigh"),
+            warnLow = o.optNullableDouble("warnLow"),
+            critLow = o.optNullableDouble("critLow"),
+            label = o.optString("label").ifBlank { null },
+            windowSec = o.optInt("window", 60).coerceIn(10, 600),
+            gradient = o.optString("gradient").ifBlank { null },
+        )
+    }
+
+    private fun pagesToJson(pages: List<DashPage>) = JSONArray().apply {
+        pages.forEach { p ->
+            put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put(
+                        "widgets",
+                        JSONArray().apply {
+                            p.widgets.forEach { w ->
+                                put(
+                                    JSONObject().apply {
+                                        put("id", w.id)
+                                        put("key", w.key)
+                                        put("type", w.type.name)
+                                        put("wide", w.wide)
+                                        put("min", w.min)
+                                        put("max", w.max)
+                                        w.warnHigh?.let { put("warnHigh", it) }
+                                        w.critHigh?.let { put("critHigh", it) }
+                                        w.warnLow?.let { put("warnLow", it) }
+                                        w.critLow?.let { put("critLow", it) }
+                                        w.label?.let { put("label", it) }
+                                        put("window", w.windowSec)
+                                        w.gradient?.let { put("gradient", it) }
+                                    },
+                                )
+                            }
+                        },
+                    )
+                },
+            )
+        }
+    }
+
+    companion object {
+        private const val KEY_STYLE = "style.v1"
+        private const val KEY_PAGES = "dash.v1"
+
+        private inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
+            enumOrNull<E>(name) ?: fallback
+
+        private inline fun <reified E : Enum<E>> enumOrNull(name: String?): E? =
+            enumValues<E>().firstOrNull { it.name == name }
+
+        private fun JSONObject.optNullableDouble(key: String): Double? =
+            if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
+    }
+}

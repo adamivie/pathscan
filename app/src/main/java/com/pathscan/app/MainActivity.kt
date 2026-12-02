@@ -11,9 +11,28 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import com.pathscan.app.dash.DashboardScreen
+import com.pathscan.app.ui.AppBackdrop
+import com.pathscan.app.ui.LocalAppStyle
+import com.pathscan.app.ui.PathScanTheme
+import com.pathscan.app.ui.StyleScreen
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,8 +56,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,13 +77,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val app = application as PathScanApp
         setContent {
-            val dark = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
-                AppRoot(controller, keepScreenOn = { on ->
-                    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                })
+            val style by app.settings.style.collectAsStateWithLifecycle()
+            PathScanTheme(style) {
+                Box(Modifier.fillMaxSize()) {
+                    AppBackdrop(style, Modifier.fillMaxSize())
+                    AppRoot(controller, app.settings, keepScreenOn = { on ->
+                        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    })
+                }
             }
         }
     }
@@ -76,15 +97,18 @@ private enum class Tab(val title: String, val icon: ImageVector) {
     CONNECT("Connect", Icons.Filled.Home),
     ENGINE("Engine", Icons.Filled.Build),
     MODULES("Modules", Icons.Filled.Search),
-    LIVE("Live", Icons.Filled.PlayArrow),
+    DASH("Dash", Icons.Filled.PlayArrow),
     LOG("Log", Icons.AutoMirrored.Filled.List),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppRoot(controller: ScannerController, keepScreenOn: (Boolean) -> Unit) {
+private fun AppRoot(controller: ScannerController, settings: SettingsStore, keepScreenOn: (Boolean) -> Unit) {
     val context = LocalContext.current
+    val style = LocalAppStyle.current
     var tab by rememberSaveable { mutableStateOf(Tab.CONNECT) }
+    var showStyle by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = showStyle) { showStyle = false }
     val connection by controller.connection.collectAsStateWithLifecycle()
     val busy by controller.busy.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -102,13 +126,20 @@ private fun AppRoot(controller: ScannerController, keepScreenOn: (Boolean) -> Un
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             Column {
                 TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.35f)),
                     title = {
                         Column {
-                            Text("PathScan")
-                            Text(statusLine(connection), style = MaterialTheme.typography.bodySmall)
+                            Text(if (showStyle) "Style" else "PathScan", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (showStyle) "Make it yours" else statusLine(connection),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     },
                     actions = {
@@ -116,6 +147,13 @@ private fun AppRoot(controller: ScannerController, keepScreenOn: (Boolean) -> Un
                             IconButton(onClick = { controller.cancel() }) {
                                 Icon(Icons.Filled.Close, contentDescription = "Cancel")
                             }
+                        }
+                        IconButton(onClick = { showStyle = !showStyle }) {
+                            Icon(
+                                if (showStyle) Icons.Filled.Check else Icons.Filled.Settings,
+                                contentDescription = if (showStyle) "Done" else "Style",
+                                tint = if (showStyle) style.accent else MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     },
                 )
@@ -138,11 +176,14 @@ private fun AppRoot(controller: ScannerController, keepScreenOn: (Boolean) -> Un
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = Color.Black.copy(alpha = 0.55f)) {
                 Tab.entries.forEach { t ->
                     NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
+                        selected = tab == t && !showStyle,
+                        onClick = {
+                            tab = t
+                            showStyle = false
+                        },
                         icon = { Icon(t.icon, contentDescription = t.title) },
                         label = { Text(t.title) },
                     )
@@ -152,31 +193,48 @@ private fun AppRoot(controller: ScannerController, keepScreenOn: (Boolean) -> Un
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val modifier = Modifier.padding(padding).fillMaxSize()
-        when (tab) {
-            Tab.CONNECT -> ConnectScreen(
-                controller = controller,
-                connection = connection,
-                permissionGranted = bluetoothGranted.value,
-                requestPermission = {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                    }
-                },
-                openBluetoothSettings = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-                bondedDevices = {
-                    if (!hasBluetoothPermission(context)) emptyList()
-                    else try {
-                        context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.toList().orEmpty()
-                    } catch (e: SecurityException) {
-                        emptyList()
-                    }
-                },
-                modifier = modifier,
-            )
-            Tab.ENGINE -> EngineScreen(controller, connection, modifier)
-            Tab.MODULES -> ModulesScreen(controller, connection, modifier)
-            Tab.LIVE -> LiveScreen(controller, connection, modifier)
-            Tab.LOG -> LogScreen(controller, connection, modifier)
+        val screen: Any = if (showStyle) "style" else tab
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                if (style.animations) {
+                    (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(160))
+                } else {
+                    EnterTransition.None togetherWith ExitTransition.None
+                }
+            },
+            label = "screen",
+        ) { target ->
+            when (target) {
+                "style" -> {
+                    val current by settings.style.collectAsStateWithLifecycle()
+                    StyleScreen(current, onChange = settings::updateStyle, modifier = modifier)
+                }
+                Tab.CONNECT -> ConnectScreen(
+                    controller = controller,
+                    connection = connection,
+                    permissionGranted = bluetoothGranted.value,
+                    requestPermission = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            permissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        }
+                    },
+                    openBluetoothSettings = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                    bondedDevices = {
+                        if (!hasBluetoothPermission(context)) emptyList()
+                        else try {
+                            context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices?.toList().orEmpty()
+                        } catch (e: SecurityException) {
+                            emptyList()
+                        }
+                    },
+                    modifier = modifier,
+                )
+                Tab.ENGINE -> EngineScreen(controller, connection, modifier)
+                Tab.MODULES -> ModulesScreen(controller, connection, modifier)
+                Tab.DASH -> DashboardScreen(controller, settings, connection, modifier)
+                Tab.LOG -> LogScreen(controller, connection, modifier)
+            }
         }
     }
 }

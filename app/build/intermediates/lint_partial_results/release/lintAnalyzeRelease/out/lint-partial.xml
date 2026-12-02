@@ -5,12 +5,12 @@
                     <map id="android.settings.BLUETOOTH_SETTINGS (used to start an activity)">
                         <location id="0"
                             file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/MainActivity.kt"
-                            line="165"
-                            column="65"
-                            startOffset="6911"
-                            endLine="165"
-                            endColumn="107"
-                            endOffset="6953"/>
+                            line="222"
+                            column="69"
+                            startOffset="9882"
+                            endLine="222"
+                            endColumn="111"
+                            endOffset="9924"/>
                     </map>
             </map>
     </map>
@@ -24,7 +24,7 @@
     <map id="UnusedResources">
         <entry
             name="model"
-            string="drawable[ic_launcher_background(U),ic_launcher_foreground(U)],mipmap[ic_launcher(U)],string[app_name(U)],style[Theme_PathScan(U)],xml[data_extraction_rules(U),file_paths(U)];2^0^1;;;"/>
+            string="drawable[ic_launcher_background(U),ic_launcher_foreground(U)],font[inter_regular(R),inter_bold(R),orbitron(R),rajdhani_medium(R),rajdhani_bold(R),exo2(R),audiowide(R),share_tech_mono(R)],mipmap[ic_launcher(U)],string[app_name(U)],style[Theme_PathScan(U)],xml[data_extraction_rules(U),file_paths(U)];a^0^1;;;"/>
     </map>
 
 </incidents>
