@@ -1,0 +1,85 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Signing: a private release key can be supplied through environment variables (GitHub
+// Actions secrets). Without them, the committed sideload key is used so every build, local or
+// CI, has the same signature and installs as an update over the previous one.
+val envKeystore: String? = System.getenv("PATHSCAN_KEYSTORE_FILE")
+
+android {
+    namespace = "com.pathscan.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.pathscan.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
+        versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0-local"}"
+    }
+
+    signingConfigs {
+        create("sideload") {
+            if (envKeystore != null) {
+                storeFile = file(envKeystore)
+                storePassword = System.getenv("PATHSCAN_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PATHSCAN_KEY_ALIAS")
+                keyPassword = System.getenv("PATHSCAN_KEY_PASSWORD")
+            } else {
+                storeFile = file("sideload.keystore")
+                storePassword = "pathscan-sideload"
+                keyAlias = "pathscan"
+                keyPassword = "pathscan-sideload"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("sideload")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("sideload")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation(project(":core"))
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
+}

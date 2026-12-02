@@ -1,0 +1,154 @@
+package com.pathscan.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class DecodingTest {
+
+    @Test
+    fun `DTC letters and digits follow SAE J2012 bit layout`() {
+        assertEquals("P0335", Dtc.decode(0x03, 0x35).code)
+        assertEquals("P0171", Dtc.decode(0x01, 0x71).code)
+        assertEquals("P1148", Dtc.decode(0x11, 0x48).code)
+        assertEquals("C1101", Dtc.decode(0x51, 0x01).code)
+        assertEquals("B0123", Dtc.decode(0x81, 0x23).code)
+        assertEquals("U0100", Dtc.decode(0xC1, 0x00).code)
+        assertEquals("P2A00", Dtc.decode(0x2A, 0x00).code)
+    }
+
+    @Test
+    fun `generic vs manufacturer classification`() {
+        assertTrue(Dtc.decode(0x03, 0x35).isGeneric)
+        assertFalse(Dtc.decode(0x11, 0x48).isGeneric)
+        assertFalse(Dtc.decode(0x51, 0x01).isGeneric)
+    }
+
+    @Test
+    fun `K-line mode 03 frame with padding`() {
+        val dtcs = Dtc.parseObdResponse(intArrayOf(0x43, 0x03, 0x35, 0x01, 0x71, 0x00, 0x00), isCan = false)
+        assertEquals(listOf("P0335", "P0171"), dtcs.map { it.code })
+    }
+
+    @Test
+    fun `CAN mode 03 frame with count byte`() {
+        val dtcs = Dtc.parseObdResponse(intArrayOf(0x43, 0x02, 0x03, 0x35, 0x01, 0x71), isCan = true)
+        assertEquals(listOf("P0335", "P0171"), dtcs.map { it.code })
+        assertEquals(emptyList(), Dtc.parseObdResponse(intArrayOf(0x43, 0x00), isCan = true))
+    }
+
+    @Test
+    fun `KWP2000 frame parsing validates checksum and length`() {
+        val good = "85 F1 10 43 03 35 01 71 E2".let { line ->
+            // recompute the correct checksum for the test line
+            val b = Hex.parse(line.substringBeforeLast(' '))
+            Hex.bytes(b + (b.sum() and 0xFF))
+        }
+        val parsed = FrameParser.parse(listOf(good), ObdProtocol.Bus.KLINE_14230)
+        assertEquals(1, parsed.messages.size)
+        assertEquals(0x10, parsed.messages[0].source)
+        assertEquals(listOf(0x43, 0x03, 0x35, 0x01, 0x71), parsed.messages[0].data.toList())
+
+        val corrupt = good.substringBeforeLast(' ') + " 00"
+        val bad = FrameParser.parse(listOf(corrupt), ObdProtocol.Bus.KLINE_14230)
+        assertTrue(bad.messages.isEmpty())
+        assertTrue(bad.problems.single().contains("checksum"))
+
+        val b = Hex.parse("87 F1 10 43 03 35 01 71")
+        val wrongLength = Hex.bytes(b + (b.sum() and 0xFF))
+        assertTrue(FrameParser.parse(listOf(wrongLength), ObdProtocol.Bus.KLINE_14230).problems.single().contains("length"))
+    }
+
+    @Test
+    fun `ISO 9141 frame`() {
+        val b = Hex.parse("48 6B 10 41 0C 0B B8")
+        val parsed = FrameParser.parse(listOf(Hex.bytes(b + (b.sum() and 0xFF))), ObdProtocol.Bus.KLINE_9141)
+        assertEquals(listOf(0x41, 0x0C, 0x0B, 0xB8), parsed.messages.single().data.toList())
+    }
+
+    @Test
+    fun `CAN multi-frame VIN is reassembled`() {
+        val lines = listOf(
+            "7E8 10 14 49 02 01 31 4E 36",
+            "7E8 21 41 44 30 45 56 39",
+            "7E8 22 41 43 31 32 33 34 35",
+            "7E8 23 36 00 00 00 00 00 00",
+        )
+        val parsed = FrameParser.parse(lines, ObdProtocol.Bus.CAN_11)
+        assertTrue(parsed.problems.isEmpty(), parsed.problems.toString())
+        assertEquals("1N6AD0EV9AC123456", ObdSession.decodeVin(parsed.messages))
+    }
+
+    @Test
+    fun `CAN out-of-order frame is reported, not silently merged`() {
+        val lines = listOf("7E8 10 14 49 02 01 31 4E 36", "7E8 22 41 43 31 32 33 34 35")
+        val parsed = FrameParser.parse(lines, ObdProtocol.Bus.CAN_11)
+        assertTrue(parsed.messages.isEmpty())
+        assertTrue(parsed.problems.any { it.contains("out of order") })
+    }
+
+    @Test
+    fun `monitor status decoding`() {
+        val s = ObdSession.decodeMonitorStatus(0x10, intArrayOf(0x82, 0x07, 0x65, 0x04))
+        assertTrue(s.milOn)
+        assertEquals(2, s.storedCodeCount)
+        val byName = s.monitors.associate { it.name to it.complete }
+        assertEquals(true, byName["Misfire"])
+        assertEquals(true, byName["Catalyst"])
+        assertEquals(false, byName["Evaporative system"])
+        assertEquals(true, byName["Oxygen sensor"])
+        assertNull(byName["EGR system"])
+    }
+
+    @Test
+    fun `KWP and UDS module DTC records`() {
+        val kwp = ModuleScanner.parseKwpDtcs(intArrayOf(0x58, 0x02, 0x51, 0x01, 0xE0, 0x51, 0x20, 0x60))
+        assertEquals(listOf("C1101", "C1120"), kwp.map { it.code })
+        assertEquals(0xE0, kwp[0].status)
+        val uds = ModuleScanner.parseUdsDtcs(intArrayOf(0x59, 0x02, 0xFF, 0xC1, 0x55, 0x00, 0x09))
+        assertEquals("U0155-00", uds.single().displayCode)
+    }
+
+    @Test
+    fun `reply parsing strips progress lines and drops corrupt frames individually`() {
+        val r = ElmLink.parseReply("0100", "SEARCHING...\r48 6B 10 41 00 BE 1F B8 11 AA\r48 6B 18 41 00 80 <DATA ERROR\r\r")
+        assertNull(r.error)
+        assertEquals(1, r.lines.size)
+        assertEquals(1, r.corruptFrames)
+        assertEquals(ElmError.NO_DATA, ElmLink.parseReply("03", "NO DATA\r\r").error)
+        assertEquals(ElmError.BUS_INIT, ElmLink.parseReply("0100", "BUS INIT: ...ERROR\r\r").error)
+        assertEquals(ElmError.CAN_ERROR, ElmLink.parseReply("3E01", "CAN ERROR\r\r").error)
+    }
+
+    @Test
+    fun `protocol numbers`() {
+        assertEquals(ObdProtocol.ISO_14230_FAST, ObdProtocol.fromDpn("A5"))
+        assertEquals(ObdProtocol.CAN_11_500, ObdProtocol.fromDpn("6"))
+    }
+
+    @Test
+    fun `dtc database describes generic codes only`() {
+        val db = DtcDatabase.load()
+        assertTrue(db.size > 2000)
+        assertEquals("System Too Lean", db.describe("P0171"))
+        assertTrue(db.describe("P0011").contains("Camshaft"))
+        assertTrue(db.describe("P1148").startsWith("Nissan-specific"))
+        assertTrue(db.describe("C1101").startsWith("Nissan-specific"))
+    }
+
+    @Test
+    fun `pid scaling`() {
+        assertEquals(750.0, Pids.get(0x0C)!!.decode(intArrayOf(0x0B, 0xB8)))
+        assertEquals(83.0, Pids.get(0x05)!!.decode(intArrayOf(0x7B)))
+        assertEquals("83 °C (181 °F)", Pids.get(0x05)!!.format(83.0))
+    }
+
+    @Test
+    fun `hex parser rejects junk`() {
+        assertFailsWith<IllegalArgumentException> { Hex.parse("0G") }
+        assertFailsWith<IllegalArgumentException> { Hex.parse("123") }
+    }
+}

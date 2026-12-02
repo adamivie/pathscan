@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<incidents format="6" by="lint 8.12.0" type="partial_results">
+    <map id="UnsafeImplicitIntentLaunch">
+            <map id="actionsSent">
+                    <map id="android.settings.BLUETOOTH_SETTINGS (used to start an activity)">
+                        <location id="0"
+                            file="${:app*release*MAIN*sourceProvider*0*javaDir*0}/com/pathscan/app/MainActivity.kt"
+                            line="165"
+                            column="65"
+                            startOffset="6911"
+                            endLine="165"
+                            endColumn="107"
+                            endOffset="6953"/>
+                    </map>
+            </map>
+    </map>
+    <map id="UnsafeIntentLaunch">
+            <map id="unprotected">
+                <entry
+                    name="com.pathscan.app.MainActivity"
+                    boolean="true"/>
+            </map>
+    </map>
+    <map id="UnusedResources">
+        <entry
+            name="model"
+            string="drawable[ic_launcher_background(U),ic_launcher_foreground(U)],mipmap[ic_launcher(U)],string[app_name(U)],style[Theme_PathScan(U)],xml[data_extraction_rules(U),file_paths(U)];2^0^1;;;"/>
+    </map>
+
+</incidents>

@@ -1,0 +1,25 @@
+<variant
+    name="release"
+    package="com.pathscan.app"
+    minSdkVersion="26"
+    targetSdkVersion="36.0"
+    mergedManifest="build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+    partialResultsDir="build/intermediates/unit_test_lint_partial_results/release/lintAnalyzeReleaseUnitTest/out"
+    desugaredMethodsFiles="/root/.gradle/caches/8.14.3/transforms/a61c8c2e99e275a09d07ed491ac29d5b/transformed/D8BackportedDesugaredMethods.txt">
+  <buildFeatures
+      namespacing="REQUIRED"/>
+  <sourceProviders>
+  </sourceProviders>
+  <testSourceProviders>
+    <sourceProvider
+        manifests="src/test/AndroidManifest.xml"
+        javaDirectories="src/test/java:src/testRelease/java:src/test/kotlin:src/testRelease/kotlin"
+        assetsDirectories="src/test/assets:src/testRelease/assets"
+        unitTest="true"/>
+  </testSourceProviders>
+  <testFixturesSourceProviders>
+  </testFixturesSourceProviders>
+  <artifact
+      type="UNIT_TEST">
+  </artifact>
+</variant>

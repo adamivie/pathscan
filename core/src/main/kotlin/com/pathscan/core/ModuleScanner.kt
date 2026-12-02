@@ -1,0 +1,359 @@
+package com.pathscan.core
+
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
+/**
+ * Finds and reads diagnostic modules beyond the generic OBD-II engine interface.
+ *
+ * Nissans of this era expose their modules (engine, transmission, ABS, airbag, body...) through
+ * Nissan's own "Consult" diagnostics, which on the 16-pin connector is KWP2000 (ISO 14230) on the
+ * K-line, addressed per module, and on CAN-equipped models KWP2000/UDS over ISO-TP. Nissan does
+ * not publish the module addresses, so instead of trusting a hard-coded table this scanner
+ * *probes*: it tries to open a session with each candidate address, records exactly what answers,
+ * and then reads codes with standard read-only services. Everything is in the protocol log so an
+ * unexpected result can be analysed afterwards.
+ */
+class ModuleScanner(private val obd: ObdSession) {
+
+    private val elm get() = obd.elm
+    private val log get() = elm.log
+
+    enum class Bus { KLINE, CAN }
+
+    data class Module(
+        val bus: Bus,
+        /** K-line: target address. CAN: request identifier. */
+        val address: Int,
+        /** CAN: the identifier the module answered from. */
+        val responseId: Int? = null,
+        val initMethod: String,
+        val identification: String?,
+        val dtcs: List<Dtc>,
+        /** How the codes were read, or why they could not be. */
+        val dtcNote: String,
+        val dtcService: DtcService?,
+    ) {
+        val label: String
+            get() = when (bus) {
+                Bus.KLINE -> "K-line module 0x${Hex.byte(address)}"
+                Bus.CAN -> "CAN module ${"%03X".format(address)} → ${"%03X".format(responseId ?: 0)}"
+            }
+
+        /** Best guess at the module's role from the address range and the codes it reports. */
+        val roleGuess: String
+            get() {
+                if (bus == Bus.KLINE) addressRole(address)?.let { return it }
+                if (bus == Bus.CAN) canRole(address)?.let { return it }
+                val letters = dtcs.map { it.code[0] }.toSet()
+                return when {
+                    letters == setOf('C') -> "chassis (ABS/VDC?)"
+                    letters == setOf('B') -> "body/restraints"
+                    letters == setOf('P') -> "powertrain"
+                    else -> "unknown role"
+                }
+            }
+    }
+
+    enum class DtcService { KWP_18, UDS_19 }
+
+    data class Progress(val done: Int, val total: Int, val current: String, val found: Int)
+
+    data class ScanResult(val modules: List<Module>, val notes: List<String>)
+
+    // ------------------------------------------------------------------------- K-line
+
+    /**
+     * Probes each address with a KWP2000 fast init (and optionally a 5-baud init).
+     * A responding module is identified (service 1A) and its codes are read (service 18).
+     */
+    suspend fun scanKLine(
+        addresses: List<Int>,
+        trySlowInit: Boolean,
+        onProgress: (Progress) -> Unit,
+    ): ScanResult {
+        val found = ArrayList<Module>()
+        val notes = ArrayList<String>()
+        log.info("K-line module scan: ${addresses.size} addresses, slow init ${if (trySlowInit) "on" else "off"}")
+        try {
+            addresses.forEachIndexed { i, addr ->
+                currentCoroutineContext().ensureActive()
+                onProgress(Progress(i, addresses.size, "K-line 0x${Hex.byte(addr)}", found.size))
+                val method = openKLine(addr, trySlowInit)
+                if (method != null) {
+                    log.info("module answered at 0x${Hex.byte(addr)} ($method)")
+                    found += readKLineModule(addr, method)
+                    closeKLine()
+                }
+            }
+            onProgress(Progress(addresses.size, addresses.size, "done", found.size))
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+        if (found.isEmpty()) notes += "No K-line module answered. Ignition on? Some modules only answer with the engine off."
+        return ScanResult(found, notes)
+    }
+
+    /** Opens a KWP2000 session to [address]. Returns the init method that worked, or null. */
+    private suspend fun openKLine(address: Int, trySlowInit: Boolean): String? {
+        val a = Hex.byte(address)
+        elm.at("PC")
+        elm.at("SP5")
+        elm.at("SH 81 $a F1")
+        elm.at("KW0") // Nissan modules may send non-standard key bytes
+        elm.at("WM 81 $a F1 3E") // keep-alive goes to this module, not the default functional address
+        if (initOk(elm.at("FI", timeoutMs = 6_000))) return "fast init"
+        if (!trySlowInit) return null
+        elm.at("PC")
+        elm.at("SP4")
+        elm.at("IIA $a")
+        elm.at("SH 81 $a F1")
+        elm.at("KW0")
+        elm.at("WM 81 $a F1 3E")
+        if (initOk(elm.at("SI", timeoutMs = 8_000))) return "5-baud init"
+        return null
+    }
+
+    private fun initOk(reply: ElmReply): Boolean {
+        if (!reply.ok) return false
+        val text = reply.lines.joinToString(" ").uppercase()
+        return text.contains("OK") && !text.contains("ERROR")
+    }
+
+    private suspend fun closeKLine() {
+        try {
+            elm.request(intArrayOf(0x82), timeoutMs = 2_000)
+        } catch (e: ElmTimeoutException) {
+            log.warn("no answer to stopCommunication")
+        }
+        elm.at("PC")
+    }
+
+    private suspend fun readKLineModule(address: Int, method: String): Module {
+        val ident = kwpIdentification { payload -> klineRequest(address, payload) }
+        val (dtcs, note, service) = readModuleDtcs { payload -> klineRequest(address, payload) }
+        return Module(Bus.KLINE, address, null, method, ident, dtcs, note, service)
+    }
+
+    private suspend fun klineRequest(address: Int, payload: IntArray, allowClear: Boolean = false): List<IntArray> {
+        val reply = elm.request(payload, timeoutMs = 5_000, allowClear = allowClear)
+        if (!reply.ok) {
+            log.info("0x${Hex.byte(address)} ${Hex.bytes(payload)}: ${reply.error?.description}")
+            return emptyList()
+        }
+        val parsed = FrameParser.parse(reply.lines, ObdProtocol.Bus.KLINE_14230)
+        parsed.problems.forEach { log.warn(it) }
+        // Only messages from the module we addressed; drop "response pending" placeholders.
+        return parsed.messages.filter { it.source == address && !NegativeResponse.isPending(it.data) }.map { it.data }
+    }
+
+    /** Clears codes in one K-line module (KWP2000 service 14, all groups). */
+    suspend fun clearKLineModule(address: Int, trySlowInit: Boolean): Boolean {
+        try {
+            val method = openKLine(address, trySlowInit) ?: return false
+            log.info("clearing codes in module 0x${Hex.byte(address)} ($method)")
+            val resp = klineRequest(address, intArrayOf(0x14, 0xFF, 0x00), allowClear = true)
+            closeKLine()
+            return reportClear(resp)
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+    }
+
+    // ------------------------------------------------------------------------- CAN
+
+    /**
+     * Probes 11-bit CAN request identifiers with tester-present. Aborts quickly if the connector
+     * has no CAN bus (common on pre-2008 K-line vehicles).
+     */
+    suspend fun scanCan(requestIds: List<Int>, onProgress: (Progress) -> Unit): ScanResult {
+        val notes = ArrayList<String>()
+        val found = ArrayList<Module>()
+        log.info("CAN module scan: ${requestIds.size} identifiers")
+        try {
+            elm.at("PC")
+            elm.at("SP6")
+            elm.at("CAF1")
+            elm.at("H1")
+            elm.at("ST 19") // ~100 ms response timeout per probe
+            elm.at("CF 700")
+            elm.at("CM 700") // accept answers from any 0x700-0x7FF identifier
+            val responders = LinkedHashMap<Int, Int>()
+            for ((i, req) in requestIds.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                onProgress(Progress(i, requestIds.size, "CAN ${"%03X".format(req)}", responders.size))
+                elm.at("SH ${"%03X".format(req)}")
+                val reply = elm.request(intArrayOf(0x3E, 0x01), timeoutMs = 3_000)
+                if (reply.error == ElmError.CAN_ERROR || reply.error == ElmError.BUS_ERROR) {
+                    notes += "No CAN bus on the diagnostic connector (adapter reported ${reply.error.description.lowercase()}). " +
+                        "This vehicle's modules are K-line only."
+                    return ScanResult(emptyList(), notes)
+                }
+                if (!reply.ok) continue
+                val parsed = FrameParser.parse(reply.lines, ObdProtocol.Bus.CAN_11)
+                val answer = parsed.messages.firstOrNull { it.source != req }
+                if (answer != null) {
+                    log.info("CAN module answered request ${"%03X".format(req)} from ${"%03X".format(answer.source)}")
+                    responders[req] = answer.source
+                }
+            }
+            elm.at("ST 32")
+            for ((req, resp) in responders) {
+                currentCoroutineContext().ensureActive()
+                selectCanModule(req, resp)
+                val ident = kwpIdentification { payload -> canRequest(resp, payload) }
+                val (dtcs, note, service) = readModuleDtcs { payload -> canRequest(resp, payload) }
+                found += Module(Bus.CAN, req, resp, "ISO-TP", ident, dtcs, note, service)
+            }
+            onProgress(Progress(requestIds.size, requestIds.size, "done", found.size))
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+        return ScanResult(found, notes)
+    }
+
+    private suspend fun selectCanModule(req: Int, resp: Int) {
+        val r = "%03X".format(req)
+        elm.at("SH $r")
+        elm.at("CRA ${"%03X".format(resp)}")
+        // Multi-frame answers need flow control sent to this module's request id (Nissan modules
+        // do not use the generic 7E0/7E8 offset).
+        elm.at("FCSH $r")
+        elm.at("FCSD 30 00 00")
+        elm.at("FCSM 1")
+    }
+
+    private suspend fun canRequest(resp: Int, payload: IntArray, allowClear: Boolean = false): List<IntArray> {
+        val reply = elm.request(payload, timeoutMs = 5_000, allowClear = allowClear)
+        if (!reply.ok) {
+            log.info("${"%03X".format(resp)} ${Hex.bytes(payload)}: ${reply.error?.description}")
+            return emptyList()
+        }
+        val parsed = FrameParser.parse(reply.lines, ObdProtocol.Bus.CAN_11)
+        parsed.problems.forEach { log.warn(it) }
+        return parsed.messages.filter { it.source == resp && !NegativeResponse.isPending(it.data) }.map { it.data }
+    }
+
+    /** Clears codes in one CAN module, using whichever service family it answered to. */
+    suspend fun clearCanModule(module: Module): Boolean {
+        val resp = module.responseId ?: return false
+        try {
+            elm.at("PC")
+            elm.at("SP6")
+            elm.at("CAF1")
+            elm.at("H1")
+            selectCanModule(module.address, resp)
+            val payload = if (module.dtcService == DtcService.UDS_19) intArrayOf(0x14, 0xFF, 0xFF, 0xFF) else intArrayOf(0x14, 0xFF, 0x00)
+            log.info("clearing codes in CAN module ${"%03X".format(module.address)}")
+            return reportClear(canRequest(resp, payload, allowClear = true))
+        } finally {
+            withContext(NonCancellable) { obd.restoreGeneric() }
+        }
+    }
+
+    // ------------------------------------------------------------------------- shared
+
+    private fun reportClear(responses: List<IntArray>): Boolean {
+        if (responses.any { it.firstOrNull() == 0x54 }) return true
+        responses.firstOrNull { NegativeResponse.isNegative(it, 0x14) }?.let {
+            log.warn("module refused clear: ${NegativeResponse.describe(it[2])}")
+        }
+        return false
+    }
+
+    private suspend fun kwpIdentification(send: suspend (IntArray) -> List<IntArray>): String? {
+        val resp = send(intArrayOf(0x1A, 0x81)).firstOrNull { it.firstOrNull() == 0x5A } ?: return null
+        val body = resp.drop(2)
+        val printable = body.filter { it in 0x20..0x7E }
+        return if (printable.size >= body.size * 3 / 4 && printable.isNotEmpty()) {
+            printable.map { it.toChar() }.joinToString("").trim()
+        } else {
+            Hex.bytes(body.toIntArray())
+        }
+    }
+
+    /**
+     * Reads trouble codes with KWP2000 service 18 (readDTCByStatus), falling back to UDS service
+     * 19 02 (reportDTCByStatusMask) when the module rejects 18 as unsupported.
+     */
+    private suspend fun readModuleDtcs(send: suspend (IntArray) -> List<IntArray>): Triple<List<Dtc>, String, DtcService?> {
+        for (request in listOf(intArrayOf(0x18, 0x02, 0xFF, 0x00), intArrayOf(0x18, 0x00, 0xFF, 0x00))) {
+            val responses = send(request)
+            val positive = responses.filter { it.firstOrNull() == 0x58 }
+            if (positive.isNotEmpty()) {
+                val dtcs = positive.flatMap { parseKwpDtcs(it) }.distinct()
+                return Triple(dtcs, "read with KWP2000 ${Hex.bytes(request)}", DtcService.KWP_18)
+            }
+            val neg = responses.firstOrNull { NegativeResponse.isNegative(it, 0x18) }
+            if (neg == null) continue
+            if (neg[2] == 0x11) break // service unsupported: try UDS
+        }
+        val uds = send(intArrayOf(0x19, 0x02, 0xFF)).filter { it.firstOrNull() == 0x59 }
+        if (uds.isNotEmpty()) {
+            return Triple(uds.flatMap { parseUdsDtcs(it) }.distinct(), "read with UDS 19 02 FF", DtcService.UDS_19)
+        }
+        return Triple(emptyList(), "module answered but did not accept a read-codes request (see log)", null)
+    }
+
+    companion object {
+        /** KWP2000 58 response: count, then (hi, lo, status) triplets. */
+        fun parseKwpDtcs(data: IntArray): List<Dtc> {
+            if (data.size < 2) return emptyList()
+            val out = ArrayList<Dtc>()
+            var i = 2
+            while (i + 2 < data.size) {
+                val hi = data[i]
+                val lo = data[i + 1]
+                if (hi != 0 || lo != 0) out += Dtc.decode(hi, lo, status = data[i + 2])
+                i += 3
+            }
+            return out
+        }
+
+        /** UDS 59 02 response: availability mask, then (hi, mid, failureType, status) records. */
+        fun parseUdsDtcs(data: IntArray): List<Dtc> {
+            if (data.size < 3) return emptyList()
+            val out = ArrayList<Dtc>()
+            var i = 3
+            while (i + 3 < data.size) {
+                if (data[i] != 0 || data[i + 1] != 0 || data[i + 2] != 0) {
+                    out += Dtc.decode(data[i], data[i + 1], status = data[i + 3], failureType = data[i + 2])
+                }
+                i += 4
+            }
+            return out
+        }
+
+        /**
+         * Typical role by address range in the SAE J2178 physical address plan that KWP2000
+         * K-line networks commonly follow. A guess, shown as such in the UI.
+         */
+        fun addressRole(address: Int): String? = when (address) {
+            in 0x10..0x17 -> "engine (typical range)"
+            in 0x18..0x1F -> "transmission (typical range)"
+            in 0x28..0x2F -> "brakes/ABS (typical range)"
+            in 0x30..0x37 -> "steering (typical range)"
+            in 0x38..0x3F -> "suspension (typical range)"
+            in 0x58..0x5F -> "restraints/airbag (typical range)"
+            else -> null
+        }
+
+        fun canRole(requestId: Int): String? = when (requestId) {
+            0x7E0 -> "engine (standard OBD id)"
+            0x7E1 -> "transmission (standard OBD id)"
+            else -> null
+        }
+
+        /** Addresses tried by the quick scan: the J2178 ranges most likely to hold a module. */
+        val quickKLineAddresses: List<Int> =
+            (0x10..0x1F) + (0x28..0x2F) + (0x30..0x3F) + (0x40..0x47) + (0x58..0x5F) + (0x60..0x63)
+
+        /** Every assignable physical address; excludes the testers (F0-FF) and functional 33/6A. */
+        val fullKLineAddresses: List<Int> = (0x01..0xEF).filter { it != 0x33 && it != 0x6A }
+
+        /** Every 11-bit diagnostic request id except the functional broadcast 7DF. */
+        val canRequestIds: List<Int> = (0x700..0x7F7).filter { it != 0x7DF }
+    }
+}
