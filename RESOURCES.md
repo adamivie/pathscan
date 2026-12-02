@@ -40,7 +40,42 @@ Not used today. Relevant if PathScan ever grows toward **live broadcast decoding
 - **cantools** — DBC/KCD/SYM parsing (tooling).
 
 ### ADAS — a likely separate future project
+
 ADAS work (lane-keep, ACC, blind-spot) means decoding/participating in **broadcast** powertrain
 and camera/radar buses, often needing message injection and extra hardware — a different shape of
-project from PathScan's read/clear/define diagnostics. Keeping opendbc + the DBC tooling noted here
-so the path is ready when we want it.
+project from PathScan's read/clear/define diagnostics.
+
+**opendbc glossary** (from the opendbc README):
+
+- **port** — the integration/support of a specific car.
+- **lateral control** — steering control. **longitudinal control** — gas/brake control.
+- **fingerprinting** — automatically identifying the car from its bus traffic.
+- **LKAS** — lane keeping assist. **ACC** — adaptive cruise control.
+- **harness** — car-specific hardware that taps the car and intercepts the ADAS messages.
+- **panda** — hardware to get on a car's CAN bus (<https://github.com/commaai/panda>).
+- **ECU** — a control module. **CAN bus** — the bus connecting the ECUs.
+- **cabana** — comma's tool for reverse-engineering CAN messages.
+- **DBC file** — definitions for messages on a CAN bus.
+- **openpilot** — comma's ADAS system built on opendbc. **comma** — the company. **comma four** —
+  the hardware that runs openpilot.
+
+**Toolchain & data worth keeping:**
+
+- **cabana** — reverse-engineer CAN messages — <https://github.com/commaai/openpilot/tree/master/tools/cabana>
+- **can_print_changes.py** — diff the whole bus across two drives (e.g. LKAS off vs on) —
+  <https://github.com/commaai/openpilot/blob/master/selfdrive/debug/can_print_changes.py>
+- **longitudinal_maneuvers** + **opendbc-data** — eval/tune longitudinal control —
+  <https://github.com/commaai/openpilot/tree/master/tools/longitudinal_maneuvers> ·
+  <https://commaai.github.io/opendbc-data/>
+- **commaCarSegments** — CAN data from ~300 car models —
+  <https://huggingface.co/datasets/commaai/commaCarSegments>
+- Talks: "How Do We Control The Car?" (COMMA_CON 2021), "How to Port a Car" (COMMA_CON 2023).
+
+**Hardware reality / where PathScan fits.** PathScan talks through an ELM327/OBDLink adapter —
+request/response diagnostics on the OBD-II port. openpilot *control* (steering/gas/brakes) needs a
+**panda + car-specific harness** to physically tap and **inject** on the ADAS bus; an OBD dongle
+cannot do that. What the OBDLink *can* do is **passively sniff broadcast CAN** (PathScan already has
+a receive-only CAN monitor). So a realistic, no-new-hardware stepping stone is **read-only DBC
+decoding**: load an opendbc `.dbc` for the car and translate live broadcast frames into named
+signals in the monitor. That is observe-only; actuation is out of scope for a diagnostics app and
+belongs in a separate, openpilot-shaped project with the right hardware.
