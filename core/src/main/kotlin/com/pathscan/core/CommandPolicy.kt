@@ -33,8 +33,19 @@ object CommandPolicy {
         Regex("WM([0-9A-F]{2}){1,6}"), Regex("SW[0-9A-F]{2}"),
     )
 
-    /** STN (OBDLink) extensions: identification only. */
-    private val stAllowed = listOf(Regex("I"), Regex("DI"), Regex("SN"))
+    /**
+     * STN (OBDLink) extensions: identification, protocol presets for the CAN buses on the
+     * connector (HS 31/33, Ford MS 51/53), open/close, filters, and monitoring. Monitoring is only
+     * allowed in receive-only mode: STCMM 0 is the only CAN monitor mode accepted (no ACKs).
+     */
+    private val stAllowed = listOf(
+        Regex("I"), Regex("DI"), Regex("SN"),
+        Regex("P(31|33|51|53)"), Regex("PO"), Regex("PC"), Regex("PRS?"),
+        Regex("CMM0"),
+        Regex("FAC"), Regex("FPC"), Regex("FBC"),
+        Regex("FPA[0-9A-F]{1,10},[0-9A-F]{1,10}"), Regex("FBA[0-9A-F]{1,10},[0-9A-F]{1,10}"),
+        Regex("MA?([0-9]{1,5})?"),
+    )
 
     /** [command] is the text after "AT" (for example "SH 81 10 F1"). */
     fun checkAt(command: String) {

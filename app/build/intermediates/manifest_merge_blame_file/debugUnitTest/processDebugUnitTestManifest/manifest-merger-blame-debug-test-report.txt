@@ -3,11 +3,11 @@
 3    package="com.pathscan.app" >
 4
 5    <uses-sdk
-5-->/home/user/pathscan/app/build/intermediates/tmp/manifest/test/debug/tempFile1ProcessTestManifest550745045781586604.xml:5:5-74
+5-->/home/user/pathscan/app/build/intermediates/tmp/manifest/test/debug/tempFile1ProcessTestManifest14553057964704896236.xml:5:5-74
 6        android:minSdkVersion="26"
-6-->/home/user/pathscan/app/build/intermediates/tmp/manifest/test/debug/tempFile1ProcessTestManifest550745045781586604.xml:5:15-41
+6-->/home/user/pathscan/app/build/intermediates/tmp/manifest/test/debug/tempFile1ProcessTestManifest14553057964704896236.xml:5:15-41
 7        android:targetSdkVersion="36" />
-7-->/home/user/pathscan/app/build/intermediates/tmp/manifest/test/debug/tempFile1ProcessTestManifest550745045781586604.xml:5:42-71
+7-->/home/user/pathscan/app/build/intermediates/tmp/manifest/test/debug/tempFile1ProcessTestManifest14553057964704896236.xml:5:42-71
 8
 9    <permission
 9-->[androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:22:5-24:47

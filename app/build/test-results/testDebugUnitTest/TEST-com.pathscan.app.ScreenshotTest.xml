@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.pathscan.app.ScreenshotTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-02T03:47:21.289Z" hostname="vm" time="9.914">
+<testsuite name="com.pathscan.app.ScreenshotTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-02T04:48:05.618Z" hostname="vm" time="6.384">
   <properties/>
-  <testcase name="fuelHud" classname="com.pathscan.app.ScreenshotTest" time="6.978"/>
-  <testcase name="style" classname="com.pathscan.app.ScreenshotTest" time="0.885"/>
-  <testcase name="temps" classname="com.pathscan.app.ScreenshotTest" time="0.233"/>
-  <testcase name="clusterGlassMagenta" classname="com.pathscan.app.ScreenshotTest" time="0.419"/>
-  <testcase name="cockpit" classname="com.pathscan.app.ScreenshotTest" time="0.435"/>
-  <testcase name="cockpitViolet" classname="com.pathscan.app.ScreenshotTest" time="0.455"/>
-  <testcase name="clusterCarbon" classname="com.pathscan.app.ScreenshotTest" time="0.509"/>
+  <testcase name="monitor" classname="com.pathscan.app.ScreenshotTest" time="6.384"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>
 </testsuite>

@@ -41,6 +41,25 @@ class SettingsStore(context: Context) {
         prefs.edit { putString(KEY_BEHAVIOR, behaviorToJson(next).toString()) }
     }
 
+    /** Online VIN lookup results, kept per VIN so the lookup is not repeated. */
+    fun saveVehicleDetails(d: ScannerController.VehicleDetails) {
+        val o = JSONObject().apply {
+            put("vin", d.vin)
+            put("fields", JSONArray().apply { d.fields.forEach { (k, v) -> put(JSONArray().put(k).put(v)) } })
+        }
+        prefs.edit { putString("vin.${d.vin}", o.toString()) }
+    }
+
+    fun vehicleDetails(vin: String): ScannerController.VehicleDetails? {
+        val raw = prefs.getString("vin.$vin", null) ?: return null
+        return try {
+            val arr = JSONObject(raw).getJSONArray("fields")
+            ScannerController.VehicleDetails(vin, (0 until arr.length()).map { arr.getJSONArray(it).let { p -> p.getString(0) to p.getString(1) } })
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     fun updatePages(transform: (List<DashPage>) -> List<DashPage>) {
         val next = transform(_pages.value)
         _pages.value = next

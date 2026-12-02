@@ -116,6 +116,12 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
             busy = true
             return
         }
+        if (cmd == "STM" || cmd == "STMA") {
+            // Stream frames with no prompt; any character stops it ("STOPPED" + prompt).
+            busy = true
+            emit(monitorFrames.joinToString("\r", postfix = "\r"))
+            return
+        }
         when {
             cmd.startsWith("AT") -> {
                 val lines = handleAt(cmd.removePrefix("AT").replace(" ", ""))
@@ -128,10 +134,21 @@ class FakeElm(private val vehicle: Vehicle) : Transport {
         }
     }
 
-    private fun handleSt(cmd: String): List<String> = when (cmd) {
-        "DI" -> listOf("OBDLink MX+ r2.3")
-        "I" -> listOf("STN2255 v5.10.3")
-        else -> listOf("?")
+    /** Frames the simulated bus carries while the adapter monitors. */
+    var monitorFrames: List<String> = listOf("3B3 41 00 7F 05", "123 01 02 03", "3B3 41 00 80 05")
+
+    private fun handleSt(cmd: String): List<String> {
+        val c = cmd.replace(" ", "")
+        return when {
+            c == "DI" -> listOf("OBDLink MX+ r2.3")
+            c == "I" -> listOf("STN2255 v5.10.3")
+            c.matches(Regex("P(31|33|51|53)")) -> {
+                protocol = if (c == "P33" || c == "P31") '6' else 'M'
+                listOf("OK")
+            }
+            c == "CMM0" || c == "FAC" || c.startsWith("FPA") || c == "PC" -> listOf("OK")
+            else -> listOf("?")
+        }
     }
 
     private fun handleAt(cmd: String): List<String> {

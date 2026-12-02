@@ -1,20 +1,20 @@
 -- Merging decision tree log ---
 provider#androidx.core.content.FileProvider
-INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:37:9-45:20
+INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:40:9-48:20
 	android:grantUriPermissions
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:41:13-47
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:44:13-47
 	android:authorities
 		INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:39:13-57
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:42:13-57
 	android:exported
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:40:13-37
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:43:13-37
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:38:13-62
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:41:13-62
 manifest
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-47:12
-INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-47:12
-INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-47:12
-INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-47:12
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-50:12
+INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-50:12
+INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-50:12
+INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:2:1-50:12
 MERGED from [androidx.compose.material3:material3-android:1.3.2] /root/.gradle/caches/8.14.3/transforms/dfe9960a9bab49a5c43d0619674f534c/transformed/material3-release/AndroidManifest.xml:17:1-22:12
 MERGED from [androidx.compose.material:material-ripple-android:1.9.0] /root/.gradle/caches/8.14.3/transforms/66ad20d9d610538cccf0d4dc0609165b/transformed/material-ripple/AndroidManifest.xml:2:1-7:12
 MERGED from [androidx.compose.foundation:foundation-android:1.9.0] /root/.gradle/caches/8.14.3/transforms/ad227d327fe0fb0979a4c2bc5bd71aa6/transformed/foundation-release/AndroidManifest.xml:2:1-7:12
@@ -88,19 +88,23 @@ ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:9:5-101
 		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:9:72-98
 	android:name
 		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:9:22-71
+uses-permission#android.permission.INTERNET
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:12:5-67
+	android:name
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:12:22-64
 uses-permission#android.permission.VIBRATE
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:12:5-66
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:15:5-66
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:12:22-63
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:15:22-63
 uses-feature#android.hardware.bluetooth
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:14:5-87
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:17:5-87
 	android:required
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:14:61-84
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:17:61-84
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:14:19-60
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:17:19-60
 application
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:16:5-46:19
-INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:16:5-46:19
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:19:5-49:19
+INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml:19:5-49:19
 MERGED from [androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:23:5-33:19
 MERGED from [androidx.emoji2:emoji2:1.4.0] /root/.gradle/caches/8.14.3/transforms/0f14ec239dddcf4a000ee6240fb8a843/transformed/emoji2-1.4.0/AndroidManifest.xml:23:5-33:19
 MERGED from [androidx.lifecycle:lifecycle-process:2.9.1] /root/.gradle/caches/8.14.3/transforms/a63232b7b897a620c357834dcfbefdb9/transformed/lifecycle-process-2.9.1/AndroidManifest.xml:23:5-33:19
@@ -120,47 +124,47 @@ MERGED from [androidx.startup:startup-runtime:1.1.1] /root/.gradle/caches/8.14.3
 	android:appComponentFactory
 		ADDED from [androidx.core:core:1.16.0] /root/.gradle/caches/8.14.3/transforms/1bcb948ad00570b912fb3b92ce5cce76/transformed/core-1.16.0/AndroidManifest.xml:28:18-86
 	android:supportsRtl
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:24:9-35
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:27:9-35
 	android:label
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:23:9-41
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:26:9-41
 	android:fullBackupContent
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:20:9-42
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:23:9-42
 	tools:targetApi
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:21:9-29
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:24:9-29
 	android:icon
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:22:9-43
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:25:9-43
 	android:allowBackup
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:18:9-36
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:21:9-36
 	android:theme
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:25:9-46
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:28:9-46
 	android:dataExtractionRules
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:19:9-65
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:22:9-65
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:17:9-36
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:20:9-36
 activity#com.pathscan.app.MainActivity
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:27:9-35:20
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:30:9-38:20
 	android:windowSoftInputMode
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:30:13-55
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:33:13-55
 	android:exported
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:29:13-36
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:32:13-36
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:28:13-41
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:31:13-41
 intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:31:13-34:29
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:34:13-37:29
 action#android.intent.action.MAIN
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:32:17-69
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:35:17-69
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:32:25-66
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:35:25-66
 category#android.intent.category.LAUNCHER
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:33:17-77
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:36:17-77
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:33:27-74
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:36:27-74
 meta-data#android.support.FILE_PROVIDER_PATHS
-ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:42:13-44:54
+ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:45:13-47:54
 	android:resource
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:44:17-51
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:47:17-51
 	android:name
-		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:43:17-67
+		ADDED from /home/user/pathscan/app/src/main/AndroidManifest.xml:46:17-67
 uses-sdk
 INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
 INJECTED from /home/user/pathscan/app/src/main/AndroidManifest.xml

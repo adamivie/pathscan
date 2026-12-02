@@ -68,5 +68,16 @@ class PolicyTest {
         assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkAt("BRD 23") }
         assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkAt("MA") }
         assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("PBR 115200") }
+        CommandPolicy.checkSt("P53")
+        CommandPolicy.checkSt("CMM 0")
+        CommandPolicy.checkSt("FPA 0000, 0000")
+        CommandPolicy.checkSt("M")
+        // Monitoring must stay receive-only: acknowledging modes are refused.
+        assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("CMM 1") }
+        assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("CMM 2") }
+        // Only the CAN presets on the connector, nothing else.
+        assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("P61") }
+        // Periodic transmission is never allowed.
+        assertFailsWith<CommandPolicy.Violation> { CommandPolicy.checkSt("PPMA 7E0,3E00") }
     }
 }

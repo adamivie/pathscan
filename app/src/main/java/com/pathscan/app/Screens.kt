@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -60,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pathscan.app.ui.GlassCard
 import com.pathscan.app.ui.Tokens
 import com.pathscan.core.Dtc
+import com.pathscan.core.VinInfo
 import com.pathscan.core.ModuleScanner
 import com.pathscan.core.ProtocolLog
 import java.io.File
@@ -201,8 +203,38 @@ fun ConnectScreen(
                 }
                 Section("Vehicle") {
                     if (connection.protocol != null) {
+                        val details by controller.vehicleDetails.collectAsStateWithLifecycle()
+                        val info = VinInfo.decode(connection.vin)
+                        var confirmLookup by remember { mutableStateOf(false) }
+                        controller.vehicleDescription()?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
                         Text("Protocol: ${connection.protocol.label}")
                         Text("VIN: ${connection.vin ?: "not reported"}")
+                        if (info != null && !info.checkDigitValid) {
+                            Text("VIN check digit does not match (normal for some non-US vehicles)", style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+                        }
+                        val d = details?.takeIf { it.vin == connection.vin }
+                        if (d != null) {
+                            d.fields.forEach { (k, v) ->
+                                Row {
+                                    Text(k, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary, modifier = Modifier.width(96.dp))
+                                    Text(v, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Text("Source: NHTSA vPIC", style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
+                        } else if (connection.vin != null) {
+                            OutlinedButton(onClick = { confirmLookup = true }) { Text("Look up model, trim and engine") }
+                        }
+                        if (confirmLookup) {
+                            ConfirmDialog(
+                                title = "Look up this VIN online?",
+                                body = "PathScan will send the VIN (${connection.vin}) to NHTSA's public vehicle database " +
+                                    "(vpic.nhtsa.dot.gov) to get the model, trim and engine. Nothing else is sent. " +
+                                    "The result is saved on this phone so it is only looked up once.",
+                                confirm = "Look up",
+                                onConfirm = { controller.lookupVinOnline() },
+                                onDismiss = { confirmLookup = false },
+                            )
+                        }
                     } else {
                         Text(connection.vehicleError ?: "Vehicle not detected yet")
                         Button(onClick = { controller.retryVehicle() }) { Text("Try vehicle again") }
@@ -347,12 +379,27 @@ private fun CodeSection(title: String, codes: Map<Int, List<Dtc>>, controller: S
 
 @Composable
 fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
+    var mode by rememberSaveable { mutableStateOf(0) }
     NeedsVehicle(connection, modifier) {
+        Column(modifier) {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Module scan") })
+                FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("CAN monitor") })
+            }
+            if (mode == 0) ModuleScanPane(controller, Modifier.weight(1f)) else CanMonitorScreen(controller, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
+    run {
         val state by controller.modules.collectAsStateWithLifecycle()
         val busy by controller.busy.collectAsStateWithLifecycle()
         val context = LocalContext.current
         var includeCan by rememberSaveable { mutableStateOf(true) }
         var includeKLine by rememberSaveable { mutableStateOf(false) }
+        var includeMsCan by rememberSaveable { mutableStateOf(false) }
         var full by rememberSaveable { mutableStateOf(false) }
         var slowInit by rememberSaveable { mutableStateOf(false) }
         var clearTarget by remember { mutableStateOf<ModuleScanner.Module?>(null) }
@@ -369,6 +416,7 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
                     style = MaterialTheme.typography.bodySmall,
                 )
                 CheckRow("CAN bus modules (recommended, ~1 min)", includeCan) { includeCan = it }
+                CheckRow("Ford medium-speed CAN modules (pins 3/11, OBDLink MX+/EX)", includeMsCan) { includeMsCan = it }
                 CheckRow("K-line modules", includeKLine) { includeKLine = it }
                 if (includeKLine) {
                     Text(
@@ -381,8 +429,8 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { controller.scanModules(includeCan, includeKLine, full, slowInit) },
-                        enabled = busy == null && (includeCan || includeKLine),
+                        onClick = { controller.scanModules(includeCan, includeKLine, full, slowInit, includeMsCan) },
+                        enabled = busy == null && (includeCan || includeKLine || includeMsCan),
                     ) { Text("Scan modules") }
                     OutlinedButton(onClick = { shareText(context, "pathscan-report", controller.reportText()) }, enabled = state.scannedAt != null) { Text("Share") }
                 }

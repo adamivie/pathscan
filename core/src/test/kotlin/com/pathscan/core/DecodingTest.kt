@@ -190,4 +190,34 @@ class DecodingTest {
         assertEquals("Hyundai", VinMake.fromVin("5NPE24AF0FH000000"))
         assertNull(VinMake.fromVin(null))
     }
+
+    @Test
+    fun `VIN year, make and check digit`() {
+        val edge = VinInfo.decode("2FMDK3JC9DBA42382")!!
+        assertEquals("Ford", edge.make)
+        assertEquals(2013, edge.modelYear)
+        assertTrue(edge.checkDigitValid)
+        assertEquals("2013 Ford", edge.summary)
+        val pathfinder = VinInfo.decode("5N1AR18W95C760065")!!
+        assertEquals(2005, pathfinder.modelYear)
+        assertTrue(pathfinder.checkDigitValid)
+        assertFalse(VinInfo.decode("2FMDK3JC8DBA42382")!!.checkDigitValid)
+        assertNull(VinInfo.decode("TOO SHORT"))
+    }
+
+    @Test
+    fun `CAN monitor tracks changed bytes per identifier`() {
+        val m = CanMonitor()
+        assertTrue(m.addLine("3B3 41 00 7F 05", 1000))
+        assertTrue(m.addLine("3B3 41 00 7F 05", 1100))
+        m.mark()
+        assertTrue(m.addLine("3B3 41 00 80 05", 1200))
+        assertTrue(m.addLine("18 DA F1 10 01 02", 1300))
+        assertFalse(m.addLine("CAN ERROR", 1400))
+        val e = m.snapshot().first { it.id == 0x3B3 }
+        assertEquals(3, e.count)
+        assertEquals(listOf(0L, 0L, 1200L, 0L), e.changedAt.toList())
+        assertTrue(m.snapshot().any { it.id == 0x18DAF110 })
+        assertEquals(1, m.badLines)
+    }
 }
