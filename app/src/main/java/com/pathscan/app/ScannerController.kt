@@ -473,6 +473,9 @@ class ScannerController(private val context: Context, private val settings: Sett
 
     private fun runSimple(label: String, block: suspend () -> Unit) = runOp(label) { _, _ -> block() }
 
+    /** Surface a message to the UI (same channel as internal status messages). */
+    fun toast(text: String) = say(text)
+
     private fun say(text: String) {
         _messages.trySend(text)
     }
@@ -747,6 +750,57 @@ class ScannerController(private val context: Context, private val settings: Sett
             withContext(kotlinx.coroutines.NonCancellable) { session.restoreGeneric() }
         }
         if (found.isEmpty()) say("No J1939 fault messages heard ($frames lines). Is this a J1939 vehicle?")
+    }
+
+    // ------------------------------------------------------------------ as-built configuration
+
+    data class ConfigState(
+        val definitionName: String? = null,
+        val reading: Boolean = false,
+        /** module id -> decoded blocks for that module. */
+        val decoded: Map<String, List<com.pathscan.core.DecodedBlock>> = emptyMap(),
+        val message: String? = null,
+    )
+
+    private var definition: com.pathscan.core.AsBuiltDefinition? = null
+    private val _config = MutableStateFlow(ConfigState())
+    val config: StateFlow<ConfigState> = _config.asStateFlow()
+
+    /** Imports a verified as-built definition (JSON). Returns null on success, else the error. */
+    fun importDefinition(json: String): String? {
+        return try {
+            val def = AsBuiltDefParser.parse(json)
+            definition = def
+            _config.update { it.copy(definitionName = def.name, decoded = emptyMap(), message = "Loaded ${def.name}") }
+            log.info("as-built definition loaded: ${def.name} (${def.modules.size} module rules)")
+            null
+        } catch (e: Exception) {
+            e.message ?: "Could not read the definition"
+        }
+    }
+
+    /**
+     * Reads and decodes the as-built blocks named in the loaded definition from each scanned
+     * module. Read-only (UDS 0x22); no unlock, no writes.
+     */
+    fun readConfiguration() = runOp("Reading configuration") { _, sc ->
+        val def = definition ?: run { say("Import a definition first"); return@runOp }
+        val modules = _modules.value.modules
+        if (modules.isEmpty()) { say("Scan modules first"); return@runOp }
+        _config.update { it.copy(reading = true, message = null) }
+        val out = LinkedHashMap<String, List<com.pathscan.core.DecodedBlock>>()
+        try {
+            for (module in modules) {
+                val dids = def.didsFor(module)
+                if (dids.isEmpty()) continue
+                val raw = sc.readBlocks(module, dids)
+                val blocks = def.blocksFor(module).mapNotNull { b -> raw[b.did]?.let { com.pathscan.core.AsBuilt.decodeBlock(b, it) } }
+                if (blocks.isNotEmpty()) out[module.label] = blocks
+            }
+        } finally {
+            _config.update { it.copy(reading = false, decoded = out, message = "Decoded ${out.values.sumOf { b -> b.size }} block(s)") }
+        }
+        say(if (out.isEmpty()) "No matching configuration blocks answered" else "Decoded configuration for ${out.size} module(s)")
     }
 
     // ------------------------------------------------------------------ adapter details

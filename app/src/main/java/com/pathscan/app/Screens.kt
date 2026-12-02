@@ -50,6 +50,8 @@ import androidx.compose.ui.platform.LocalClipboard
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.clickable
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import com.pathscan.app.dash.GlowButton
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -454,6 +456,32 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                 }
             }
             state.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            val configState by controller.config.collectAsStateWithLifecycle()
+            val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    val json = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                    if (json == null) controller.toast("Could not read that file")
+                    else controller.importDefinition(json)?.let { controller.toast(it) }
+                }
+            }
+            if (state.modules.isNotEmpty()) {
+                Section("Decode configuration (as-built)") {
+                    Text(
+                        "Reads each module's as-built blocks and decodes them using a definition you import. " +
+                            "PathScan does not ship the bit meanings: import a verified table (a FORScan as-built export or a " +
+                            "community table you trust). Read-only; nothing is written.",
+                        style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                    )
+                    configState.definitionName?.let { Text("Loaded: $it", style = MaterialTheme.typography.bodySmall) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { importLauncher.launch("application/json") }) { Text("Import definition") }
+                        OutlinedButton(onClick = { shareText(context, "pathscan-definition-template", com.pathscan.app.AsBuiltDefParser.template) }) { Text("Format example") }
+                    }
+                    if (configState.definitionName != null) {
+                        GlowButton("Decode configuration", enabled = busy == null, onClick = { controller.readConfiguration() })
+                    }
+                }
+            }
             if (state.modules.isNotEmpty()) {
                 val withFaults = state.modules.count { it.faults.isNotEmpty() }
                 Text(
@@ -493,6 +521,17 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                     }
                     if (m.dtcService != null && m.faults.isNotEmpty()) {
                         OutlinedButton(onClick = { clearTarget = m }, enabled = busy == null) { Text("Clear this module's codes") }
+                    }
+                    configState.decoded[m.label]?.forEach { blk ->
+                        HorizontalDivider()
+                        Text("${blk.block.name}  (DID ${blk.block.didHex})", style = MaterialTheme.typography.labelLarge, color = Tokens.TextSecondary)
+                        if (blk.fields.isEmpty()) Text("No decodable fields in this block", style = MaterialTheme.typography.bodySmall)
+                        blk.fields.forEach { fld ->
+                            Row {
+                                Text(fld.field.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                Text(fld.label, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = Tokens.TextPrimary)
+                            }
+                        }
                     }
                     if (m.exchanges.isNotEmpty()) {
                         var open by remember(m.label) { mutableStateOf(false) }
