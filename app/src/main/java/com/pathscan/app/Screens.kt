@@ -531,12 +531,13 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                 }
                 abFile?.let { f ->
                     val ok = f.checksumFailures == 0
-                    GlassCard(Modifier.fillMaxWidth(), highlight = if (ok) null else Tokens.Critical) {
+                    GlassCard(Modifier.fillMaxWidth(), highlight = if (ok) null else Tokens.Warning) {
                         f.vin?.let { Text("VIN: $it", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace) }
                         Text("${f.modules} modules · ${f.rows} rows", style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
                         Text(
-                            if (ok) "✓ all ${f.rows} row checksums verified" else "⚠ ${f.checksumFailures} of ${f.rows} rows failed checksum",
-                            style = MaterialTheme.typography.bodySmall, color = if (ok) Tokens.TextSecondary else Tokens.Critical,
+                            if (ok) "✓ all ${f.rows} row checksums verified"
+                            else "${f.checksumFailures} of ${f.rows} rows don't match the standard checksum — common with Ford as-built (FORScan shows these too); still imported",
+                            style = MaterialTheme.typography.bodySmall, color = if (ok) Tokens.TextSecondary else Tokens.Warning,
                         )
                         if (f.partNumbers.isNotEmpty()) {
                             HorizontalDivider()

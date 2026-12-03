@@ -55,7 +55,10 @@ object AsBuiltFileParser {
         }
         val vehicle = doc.getElementsByTagName("VEHICLE").item(0) as? Element
             ?: throw IllegalArgumentException("No <VEHICLE> element — is this a Ford .ab file?")
-        val vin = vehicle.getAttribute("VIN").ifBlank { null }
+        // VIN is a <VIN> child element in real Ford files (and an attribute in some tools' exports).
+        val vin = (vehicle.getAttribute("VIN").ifBlank { null }
+            ?: (vehicle.getElementsByTagName("VIN").item(0) as? Element)?.textContent?.trim())
+            ?.ifBlank { null }
 
         val partNumbers = ArrayList<Pair<String, String>>()
         val rows = ArrayList<Row>()
@@ -101,8 +104,12 @@ object AsBuiltFileParser {
         val parts = label.split('-')
         if (parts.size < 3) return null
         val module = parts[0].toIntOrNull(16) ?: return null
-        val block = parts[1].toIntOrNull() ?: return null
-        val row = parts[2].toIntOrNull() ?: return null
+        // The block/row digits index the blocks in decimal, but in the checksum they are BCD bytes:
+        // block "42" contributes 0x42, "10" contributes 0x10 (verified against real Ford as-built).
+        val blockIndex = parts[1].toIntOrNull() ?: return null
+        val rowIndex = parts[2].toIntOrNull() ?: return null
+        val blockByte = parts[1].toIntOrNull(16) ?: return null
+        val rowByte = parts[2].toIntOrNull(16) ?: return null
 
         val codes = dataEl.getElementsByTagName("CODE")
         val bytes = ArrayList<Int>()
@@ -114,15 +121,18 @@ object AsBuiltFileParser {
         if (bytes.isEmpty()) return null
         val stored = bytes.last()            // last byte of the row is the checksum
         val payload = bytes.dropLast(1).toIntArray()
-        val computed = checksum(module, block, row, payload)
-        return Row(module, block, row, payload, checksumOk = computed == stored)
+        val computed = checksum(module, blockByte, rowByte, payload)
+        return Row(module, blockIndex, rowIndex, payload, checksumOk = computed == stored)
     }
 
-    /** Ford row checksum: (row + block + addrLow + addrHigh + sum(data)) & 0xFF. */
-    fun checksum(module: Int, block: Int, row: Int, data: IntArray): Int {
+    /**
+     * Ford row checksum: (rowByte + blockByte + addrLow + addrHigh + sum(data)) & 0xFF, where
+     * blockByte/rowByte are the BCD bytes of the block/row labels (block "42" -> 0x42).
+     */
+    fun checksum(module: Int, blockByte: Int, rowByte: Int, data: IntArray): Int {
         val addrLow = module and 0xFF          // "726" -> 0x26
         val addrHigh = (module shr 8) and 0xFF // "726" -> 0x07
-        var sum = row + block + addrLow + addrHigh
+        var sum = rowByte + blockByte + addrLow + addrHigh
         for (b in data) sum += b
         return sum and 0xFF
     }

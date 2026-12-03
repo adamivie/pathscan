@@ -190,14 +190,14 @@ class DecodingTest {
     @Test
     fun `make from VIN`() {
         assertEquals("Nissan", VinMake.fromVin("5N1AR18W95C760065"))
-        assertEquals("Ford", VinMake.fromVin("2FMDK3JC9DBA42382"))
+        assertEquals("Ford", VinMake.fromVin("2FMDK3JC1DBA00000"))
         assertEquals("Hyundai", VinMake.fromVin("5NPE24AF0FH000000"))
         assertNull(VinMake.fromVin(null))
     }
 
     @Test
     fun `VIN year, make and check digit`() {
-        val edge = VinInfo.decode("2FMDK3JC9DBA42382")!!
+        val edge = VinInfo.decode("2FMDK3JC1DBA00000")!!
         assertEquals("Ford", edge.make)
         assertEquals(2013, edge.modelYear)
         assertTrue(edge.checkDigitValid)

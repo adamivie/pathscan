@@ -1105,7 +1105,9 @@ class ScannerController(private val context: Context, private val settings: Sett
             rows = file.rowsParsed, checksumFailures = file.checksumFailures, decoded = decoded,
         )
         log.info("as-built file: VIN ${file.vin}, ${file.modules.size} modules, ${file.rowsParsed} rows, ${file.checksumFailures} checksum failures")
-        if (file.checksumFailures > 0) return "Imported, but ${file.checksumFailures} of ${file.rowsParsed} rows failed checksum — the file may be corrupt"
+        if (file.checksumFailures > 0) {
+            return "Imported. ${file.checksumFailures} of ${file.rowsParsed} rows don't match the standard Ford checksum — common with as-built data (FORScan shows these too); the configuration still imported."
+        }
         return null
     }
 

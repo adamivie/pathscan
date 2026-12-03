@@ -13,7 +13,7 @@ class VinLookupTest {
     @Test
     fun parsesRealNhtsaAnswer() {
         val json = javaClass.getResource("/nhtsa-2013-edge.json")!!.readText()
-        val d = VinLookup.parse("2FMDK3JC9DBA42382", json).fields.toMap()
+        val d = VinLookup.parse("2FMDK3JC1DBA00000", json).fields.toMap()
         assertEquals("2013", d["Year"])
         assertEquals("Ford", d["Make"])
         assertEquals("Edge", d["Model"])
