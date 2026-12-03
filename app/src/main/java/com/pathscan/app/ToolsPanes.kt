@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -275,6 +276,89 @@ private fun ReadFieldRow(field: ScannerController.ReadField) {
             Text(field.value, style = numberStyle().copy(fontSize = 18.sp, color = Tokens.TextPrimary))
         }
         field.notes?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted) }
+    }
+}
+
+// ------------------------------------------------------------------------------ GPS
+
+@Composable
+fun GpsPane(controller: ScannerController, modifier: Modifier) {
+    val fix by controller.gps.collectAsStateWithLifecycle()
+    val monitor by controller.monitor.collectAsStateWithLifecycle()
+    val busy by controller.busy.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var bus by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.pathscan.core.CanBus.HS) }
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("GPS from the bus (experimental)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Reads the navigation GPS broadcast (messages 0x465/0x466) straight off the CAN bus using the bundled " +
+                    "Ford DBC. Needs a navigation-equipped vehicle — base trims may broadcast nothing. Receive-only; the " +
+                    "position stays on the phone and is never sent anywhere. The decimal lat/lon math is experimental " +
+                    "until checked against a known location; the raw fields below are always exact.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(com.pathscan.core.CanBus.HS to "High-speed (6/14)", com.pathscan.core.CanBus.MS to "Ford MS-CAN (3/11)").forEach { (b, label) ->
+                    androidx.compose.material3.FilterChip(selected = bus == b, enabled = !monitor.running, onClick = { bus = b }, label = { Text(label) })
+                }
+            }
+            if (monitor.running) {
+                GlowButton("Stop", enabled = true, onClick = { controller.stopMonitor() })
+            } else {
+                GlowButton("Start", enabled = busy == null || busy?.label == "Live data", onClick = { controller.startGps(bus) })
+            }
+        }
+        fix?.let { f ->
+            GlassCard(Modifier.fillMaxWidth(), highlight = if (f.fault) Tokens.Warning else null) {
+                if (f.hasPosition) {
+                    val coords = "%.6f, %.6f".format(f.latitude, f.longitude)
+                    Text(coords, style = numberStyle().copy(fontSize = 24.sp, color = Tokens.TextPrimary))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("coordinates", coords))
+                            controller.toast("Coordinates copied")
+                        }) { Text("Copy") }
+                        OutlinedButton(onClick = {
+                            val uri = android.net.Uri.parse("geo:${f.latitude},${f.longitude}?q=${f.latitude},${f.longitude}")
+                            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                                .onFailure { controller.toast("No maps app installed") }
+                        }) { Text("Open in Maps") }
+                    }
+                } else {
+                    Text(
+                        if (monitor.running) "Waiting for a GPS fix on 0x465…" else "No position decoded.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    f.compass?.let { Text("Heading: $it", style = MaterialTheme.typography.bodySmall) }
+                    f.pdop?.let {
+                        val q = when { it < 2 -> "excellent"; it < 5 -> "good"; it < 10 -> "fair"; else -> "poor" }
+                        Text("Fix quality: ${"%.1f".format(it)} ($q)", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                f.utc?.let { Text("GPS time (UTC): $it", style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary) }
+                if (f.fault) Text("GPS fault flag is set — fix may be unreliable.", style = MaterialTheme.typography.bodySmall, color = Tokens.Critical)
+            }
+            if (f.raw.isNotEmpty()) {
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Text("Raw GPS fields", style = MaterialTheme.typography.titleSmall)
+                    f.raw.forEach { (k, v) ->
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(k, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            Text(v, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = Tokens.TextPrimary)
+                        }
+                    }
+                }
+            }
+        } ?: if (monitor.running) {
+            Text(
+                "Listening… no GPS message (0x465) seen yet. If nothing appears, your vehicle may not have navigation — try the other bus.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+        } else Unit
     }
 }
 
