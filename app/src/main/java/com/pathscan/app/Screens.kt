@@ -555,7 +555,7 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                             }
                         }
                         if (f.decoded.isEmpty()) {
-                            Text("Import a definition below to decode these blocks into settings.", style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
+                            Text("Blocks imported. To label them, import a definition below — a small JSON decode map (.json), not another .ab.", style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
                         } else {
                             HorizontalDivider()
                             f.decoded.forEach { (label, blocks) ->
@@ -576,14 +576,16 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
             if (state.modules.isNotEmpty()) {
                 Section("Decode configuration (as-built)") {
                     Text(
-                        "Reads each module's as-built blocks and decodes them using a definition you import. " +
-                            "PathScan does not ship the bit meanings: import a verified table (a FORScan as-built export or a " +
-                            "community table you trust). Read-only; nothing is written.",
+                        "The .ab above holds the raw bytes. To turn them into named settings you also import a " +
+                            "\"definition\" — a small JSON file (.json) that lists what each byte means. It is NOT another " +
+                            ".ab and NOT a service-manual PDF. PathScan ships no bit meanings, so import one from a source " +
+                            "you trust (a FORScan as-built export or a verified community table). Tap \"Format example\" to " +
+                            "see the exact JSON layout. Read-only; nothing is written.",
                         style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
                     )
                     configState.definitionName?.let { Text("Loaded: $it", style = MaterialTheme.typography.bodySmall) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { importLauncher.launch("application/json") }) { Text("Import definition") }
+                        OutlinedButton(onClick = { importLauncher.launch("application/json") }) { Text("Import definition (.json)") }
                         OutlinedButton(onClick = { shareText(context, "pathscan-definition-template", com.pathscan.app.AsBuiltDefParser.template) }) { Text("Format example") }
                     }
                     if (configState.definitionName != null) {

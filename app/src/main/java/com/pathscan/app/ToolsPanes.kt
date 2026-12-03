@@ -212,7 +212,9 @@ fun HvacPane(controller: ScannerController, modifier: Modifier) {
             Text(
                 "Streams the climate module's live values — cabin and vent temperatures, blower, blend-door and mode " +
                     "positions — reading only the fields your imported definition marks for the HVAC module. Read-only. " +
-                    "Scan modules first, then import a definition that marks the climate module's live fields.",
+                    "There's no standard PID for these, so a definition is required: scan modules first, then on the " +
+                    "Modules screen import a definition — a small JSON decode map (.json), not the .ab and not a service " +
+                    "manual — that marks the climate module's live fields.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             GlowButton(
@@ -288,7 +290,8 @@ fun PatsPane(controller: ScannerController, modifier: Modifier) {
             Text(
                 "Reads the values the immobilizer module stores — typically how many keys are programmed and whether the " +
                     "system is armed — but only the fields your imported definition marks as PATS. Read-only (UDS 0x22). " +
-                    "Scan modules first and import a definition that marks the PATS fields.",
+                    "Scan modules first, then on the Modules screen import a definition — a small JSON decode map (.json), " +
+                    "not the .ab and not a service manual — that marks the PATS fields.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             GlowButton("Read PATS status", enabled = busy == null || busy?.label == "Live data", onClick = { controller.readPats() })
@@ -412,8 +415,9 @@ fun OdometerPane(controller: ScannerController, imperial: Boolean, modifier: Mod
             Text(
                 "Reads the mileage each module stores and compares them. On an honest vehicle they agree; a rolled-back " +
                     "cluster disagrees with modules that were not reset. It also remembers each reading, so a value that " +
-                    "ever drops between checks is flagged. Reads the standard odometer (PID A6) plus any module whose " +
-                    "imported definition marks an odometer field. Read-only.",
+                    "ever drops between checks is flagged. The standard odometer (PID A6) needs no import — just tap " +
+                    "below. Importing a definition (a JSON decode map) only adds extra module sources for the cross-check. " +
+                    "Read-only.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             GlowButton("Check odometer", enabled = busy == null || busy?.label == "Live data", onClick = { controller.checkOdometer() })
