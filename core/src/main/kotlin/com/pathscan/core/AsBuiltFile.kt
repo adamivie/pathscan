@@ -40,12 +40,15 @@ object AsBuiltFileParser {
     /** Parses a Ford `.ab` XML string. Throws IllegalArgumentException if it is not a usable .ab. */
     fun parse(xml: String): AsBuiltFile {
         val doc = try {
-            val factory = DocumentBuilderFactory.newInstance().apply {
-                // Harden against XXE: this is an untrusted file.
-                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-                isExpandEntityReferences = false
-                isXIncludeAware = false
-            }
+            val factory = DocumentBuilderFactory.newInstance()
+            // Best-effort XXE hardening: not every platform (e.g. Android) supports every feature,
+            // so ignore the ones that aren't available rather than failing to parse.
+            runCatching { factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { factory.setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+            runCatching { factory.isExpandEntityReferences = false }
+            runCatching { factory.isXIncludeAware = false }
             factory.newDocumentBuilder().parse(xml.byteInputStream(Charsets.UTF_8))
         } catch (e: Exception) {
             throw IllegalArgumentException("Not a readable .ab XML file: ${e.message}")
