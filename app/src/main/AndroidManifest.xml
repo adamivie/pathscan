@@ -35,6 +35,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Open a downloaded Ford as-built file (<VIN>.ab) straight into PathScan. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.ab" />
+                <data android:pathPattern=".*\\..*\\.ab" />
+                <data android:pathPattern=".*\\..*\\..*\\.ab" />
+            </intent-filter>
         </activity>
 
         <provider

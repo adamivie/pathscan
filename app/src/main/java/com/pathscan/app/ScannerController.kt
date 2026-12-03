@@ -603,6 +603,9 @@ class ScannerController(private val context: Context, private val settings: Sett
     /** Vehicle make from the VIN, or null when unknown. */
     val make: String? get() = VinMake.fromVin((_connection.value as? Connection.Connected)?.vin)
 
+    /** The VIN read from the connected vehicle, or null. */
+    fun vin(): String? = (_connection.value as? Connection.Connected)?.vin
+
     fun describe(dtc: Dtc): String = dtcDb.describe(dtc, make)
 
     fun reportText(): String = buildString {

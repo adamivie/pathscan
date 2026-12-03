@@ -76,9 +76,31 @@ class MainActivity : ComponentActivity() {
 
     private val controller get() = (application as PathScanApp).controller
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        importAsBuiltFromIntent(intent)
+    }
+
+    /** When launched by opening a `.ab` file, read it and import it. */
+    private fun importAsBuiltFromIntent(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        val text = runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        if (text == null) {
+            controller.toast("Could not read that file")
+            return
+        }
+        val error = controller.importAsBuiltFile(text)
+        controller.toast(error ?: "As-built file imported — see Tools › Modules")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        intent?.let { importAsBuiltFromIntent(it) }
         val app = application as PathScanApp
         setContent {
             val style by app.settings.style.collectAsStateWithLifecycle()

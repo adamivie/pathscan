@@ -506,13 +506,29 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
             }
             Section("Ford as-built file (.ab)") {
                 Text(
-                    "Import Ford's official as-built file for your VIN — download it free from motorcraftservice.com " +
-                        "(Free Resources → Quick Guides → As Built). It's the factory configuration straight from Ford; " +
-                        "every row's checksum is verified on import. With a definition loaded, the settings are decoded. " +
-                        "Works offline — no vehicle connection needed.",
+                    "Import Ford's official as-built file for your VIN — the factory configuration straight from Ford. " +
+                        "Tap \"Get from Ford\" to open the Motorcraft As-Built page with your VIN copied ready to paste; " +
+                        "download the file and open it (it opens straight into PathScan). Every row's checksum is verified " +
+                        "on import, and with a definition loaded the settings are decoded. Works offline once downloaded.",
                     style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
                 )
-                OutlinedButton(onClick = { abLauncher.launch("*/*") }) { Text(if (abFile == null) "Import .ab file" else "Replace .ab file") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val vin = controller.vin()
+                    GlowButton("Get from Ford", enabled = true, onClick = {
+                        if (vin != null) {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("VIN", vin))
+                        }
+                        runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.motorcraftservice.com/AsBuilt")))
+                        }.onFailure { controller.toast("Couldn't open a browser") }
+                        controller.toast(
+                            if (vin != null) "VIN copied — paste it on the Ford page, download, then open the .ab"
+                            else "Connect to the vehicle first to copy your VIN",
+                        )
+                    })
+                    OutlinedButton(onClick = { abLauncher.launch("*/*") }) { Text(if (abFile == null) "Import .ab file" else "Replace .ab file") }
+                }
                 abFile?.let { f ->
                     val ok = f.checksumFailures == 0
                     GlassCard(Modifier.fillMaxWidth(), highlight = if (ok) null else Tokens.Critical) {
