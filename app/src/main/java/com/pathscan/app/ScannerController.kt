@@ -123,6 +123,9 @@ class ScannerController(private val context: Context, private val settings: Sett
     private val _monitor = MutableStateFlow(MonitorState())
     val monitor: StateFlow<MonitorState> = _monitor.asStateFlow()
 
+    private val _gps = MutableStateFlow<com.pathscan.core.GpsFix?>(null)
+    val gps: StateFlow<com.pathscan.core.GpsFix?> = _gps.asStateFlow()
+
     // ------------------------------------------------------------------ VIN details
 
     data class VehicleDetails(val vin: String, val fields: List<Pair<String, String>>)
@@ -715,7 +718,24 @@ class ScannerController(private val context: Context, private val settings: Sett
     }
 
     private fun publishMonitor(bus: CanBus, running: Boolean) {
-        _monitor.value = MonitorState(running, bus, canMonitor.snapshot(), canMonitor.framesSeen, canMonitor.badLines, System.currentTimeMillis())
+        val entries = canMonitor.snapshot()
+        _monitor.value = MonitorState(running, bus, entries, canMonitor.framesSeen, canMonitor.badLines, System.currentTimeMillis())
+        _gps.value = computeGps(entries)
+    }
+
+    /** Decodes the Ford GPS broadcast (0x465/0x466) from monitor frames, when a DBC is loaded. */
+    private fun computeGps(entries: List<CanMonitor.Entry>): com.pathscan.core.GpsFix? {
+        val db = dbcDb ?: return null
+        fun decode(id: Int): Map<String, Double>? =
+            entries.firstOrNull { it.id == id }?.let { e -> com.pathscan.core.DbcDecode.decode(db, id, e.data).associate { it.name to it.value } }
+        return com.pathscan.core.Gps.combine(decode(com.pathscan.core.Gps.NAV1), decode(com.pathscan.core.Gps.NAV2))
+    }
+
+    /** Starts the passive monitor on [bus] with the matching bundled Ford DBC loaded, for GPS. */
+    fun startGps(bus: CanBus) {
+        importDbcPreset(if (bus == CanBus.MS) "ford_cgea12_body" else "ford_cgea12_pt")
+        _gps.value = null
+        startMonitor(bus)
     }
 
     private fun logMonitorSummary(bus: CanBus) {
