@@ -671,7 +671,12 @@ class ScannerController(private val context: Context, private val settings: Sett
      * Passively listens to one CAN bus. The adapter is put in receive-only mode (no ACKs, no
      * transmissions) and every frame is grouped by identifier with changed bytes tracked.
      */
-    fun startMonitor(bus: CanBus) = runOp("CAN monitor") { session, _ ->
+    /**
+     * Passively monitors a CAN bus. When [passIds] is given, a hardware pass-filter forwards only
+     * those identifiers — essential on the busy 500k HS-CAN, where listening to everything can
+     * overflow the adapter and drop the link. Null listens to all identifiers.
+     */
+    fun startMonitor(bus: CanBus, passIds: List<Int>? = null) = runOp("CAN monitor") { session, _ ->
         val elm = session.elm
         canMonitor.clear()
         _monitor.value = MonitorState(running = true, bus = bus)
@@ -687,8 +692,12 @@ class ScannerController(private val context: Context, private val settings: Sett
             elm.at("CAF0")
             elm.st("CMM0") // receive only: no ACKs, nothing transmitted
             elm.st("FAC")
-            elm.st("FPA 0000,0000") // pass every 11-bit identifier
-            log.info("monitoring ${bus.label} (${bus.pins}), receive-only")
+            if (passIds.isNullOrEmpty()) {
+                elm.st("FPA 0000,0000") // pass every 11-bit identifier
+            } else {
+                passIds.forEach { elm.st("FPA ${"%03X".format(it)},7FF") } // pass only these ids
+            }
+            log.info("monitoring ${bus.label} (${bus.pins}), receive-only${if (!passIds.isNullOrEmpty()) ", filtered to ${passIds.joinToString { "%03X".format(it) }}" else ""}")
             coroutineScope {
                 val ticker = launch {
                     while (isActive) {
@@ -731,11 +740,14 @@ class ScannerController(private val context: Context, private val settings: Sett
         return com.pathscan.core.Gps.combine(decode(com.pathscan.core.Gps.NAV1), decode(com.pathscan.core.Gps.NAV2))
     }
 
-    /** Starts the passive monitor on [bus] with the matching bundled Ford DBC loaded, for GPS. */
+    /**
+     * Starts the passive monitor on [bus] with the matching bundled Ford DBC loaded, filtered to
+     * the GPS messages only (keeps the busy HS-CAN link stable), for the GPS read-out.
+     */
     fun startGps(bus: CanBus) {
         importDbcPreset(if (bus == CanBus.MS) "ford_cgea12_body" else "ford_cgea12_pt")
         _gps.value = null
-        startMonitor(bus)
+        startMonitor(bus, passIds = listOf(com.pathscan.core.Gps.NAV1, com.pathscan.core.Gps.NAV2))
     }
 
     private fun logMonitorSummary(bus: CanBus) {
