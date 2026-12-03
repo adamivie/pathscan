@@ -35,18 +35,31 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Open a downloaded Ford as-built file (<VIN>.ab) straight into PathScan. -->
+            <!-- Open a downloaded Ford as-built file (<VIN>.ab) straight into PathScan.
+                 file:// URIs keep the .ab extension, so match by path there. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" />
                 <data android:scheme="file" />
                 <data android:host="*" />
                 <data android:mimeType="*/*" />
                 <data android:pathPattern=".*\\.ab" />
                 <data android:pathPattern=".*\\..*\\.ab" />
                 <data android:pathPattern=".*\\..*\\..*\\.ab" />
+            </intent-filter>
+            <!-- content:// URIs from a browser download drop the extension, so match by MIME type.
+                 The .ab is XML text, usually served as octet-stream; a non-.ab file is rejected on
+                 import, so this only adds PathScan to the chooser for these types. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 
