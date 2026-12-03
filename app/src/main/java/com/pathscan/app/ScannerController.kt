@@ -126,6 +126,12 @@ class ScannerController(private val context: Context, private val settings: Sett
     private val _gps = MutableStateFlow<com.pathscan.core.GpsFix?>(null)
     val gps: StateFlow<com.pathscan.core.GpsFix?> = _gps.asStateFlow()
 
+    /** Live PATS/immobilizer broadcast decoded off the bus (read-only). */
+    data class PatsLive(val detected: Boolean, val fields: List<Pair<String, String>>)
+
+    private val _patsLive = MutableStateFlow<PatsLive?>(null)
+    val patsLive: StateFlow<PatsLive?> = _patsLive.asStateFlow()
+
     // ------------------------------------------------------------------ VIN details
 
     data class VehicleDetails(val vin: String, val fields: List<Pair<String, String>>)
@@ -733,6 +739,37 @@ class ScannerController(private val context: Context, private val settings: Sett
         val entries = canMonitor.snapshot()
         _monitor.value = MonitorState(running, bus, entries, canMonitor.framesSeen, canMonitor.badLines, System.currentTimeMillis())
         _gps.value = computeGps(entries)
+        _patsLive.value = computePatsLive(entries)
+    }
+
+    /** DBC messages whose name mentions PATS (the immobilizer broadcast), decoded from the bus. */
+    private fun patsMessages(): List<com.pathscan.core.DbcMessage> =
+        dbcDb?.messages?.values?.filter { it.name.contains("PATS", ignoreCase = true) }.orEmpty()
+
+    private fun computePatsLive(entries: List<CanMonitor.Entry>): PatsLive? {
+        val db = dbcDb ?: return null
+        val msgs = patsMessages()
+        if (msgs.isEmpty()) return null
+        val fields = ArrayList<Pair<String, String>>()
+        var detected = false
+        for (m in msgs) {
+            val e = entries.firstOrNull { it.id == m.id } ?: continue
+            detected = true
+            com.pathscan.core.DbcDecode.decode(db, m.id, e.data).forEach { fields += it.name to it.formatValue() }
+        }
+        return PatsLive(detected, fields)
+    }
+
+    /**
+     * Passively reads the live PATS/immobilizer broadcast off HS-CAN using the bundled Ford DBC,
+     * filtered to the PATS message ids. Read-only — it only observes the immobilizer handshake the
+     * vehicle already sends; it does not program keys or touch the immobilizer.
+     */
+    fun startPatsLive() {
+        importDbcPreset("ford_cgea12_pt")
+        val ids = patsMessages().map { it.id }
+        _patsLive.value = null
+        startMonitor(CanBus.HS, passIds = ids.ifEmpty { null })
     }
 
     /** Decodes the Ford GPS broadcast (0x465/0x466) from monitor frames, when a DBC is loaded. */

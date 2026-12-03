@@ -96,7 +96,11 @@ class DbcTest {
             assertTrue(DbcParser.parse(text).size > 0, "${p.id} parsed no messages")
         }
         // The Ford powertrain preset is substantial.
-        assertTrue(DbcParser.parse(DbcPresets.text("ford_cgea12_pt")!!).size > 100)
+        val ford = DbcParser.parse(DbcPresets.text("ford_cgea12_pt")!!)
+        assertTrue(ford.size > 100)
+        // It carries the live PATS/immobilizer broadcast the PATS read-out decodes, and the GPS msgs.
+        assertTrue(ford.messages.values.any { it.name.contains("PATS", ignoreCase = true) })
+        assertNotNull(ford.message(Gps.NAV1))
     }
 
     @Test

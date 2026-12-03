@@ -244,22 +244,56 @@ fun HvacPane(controller: ScannerController, modifier: Modifier) {
 @Composable
 fun PatsPane(controller: ScannerController, modifier: Modifier) {
     val state by controller.pats.collectAsStateWithLifecycle()
+    val live by controller.patsLive.collectAsStateWithLifecycle()
+    val monitor by controller.monitor.collectAsStateWithLifecycle()
     val busy by controller.busy.collectAsStateWithLifecycle()
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            "Read-only. PathScan does not program keys or defeat the immobilizer; to add or erase keys use a licensed " +
+                "tool (e.g. FORScan) or a locksmith.",
+            style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+        )
+
+        // Live PATS from the bus — works on Ford without a definition.
         GlassCard(Modifier.fillMaxWidth()) {
-            Text("PATS / immobilizer status", style = MaterialTheme.typography.titleMedium)
+            Text("Live PATS (from the bus)", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Reports what the immobilizer module already stores — typically how many keys are programmed and whether " +
-                    "the system is armed — reading only the fields your imported definition marks as PATS status. Read-only " +
-                    "(UDS 0x22). PathScan does not program keys or defeat the immobilizer; to add or erase keys, use a " +
-                    "licensed tool or a locksmith. Scan modules first and import a definition that marks the PATS fields.",
+                "Listens to the immobilizer's own broadcast on HS-CAN and decodes it with the bundled Ford DBC — no " +
+                    "definition needed. Confirms the PATS system is present and shows its live handshake state. It does " +
+                    "not report the programmed-key count (that's a module value; use the definition read below). Ignition on.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            if (monitor.running) {
+                GlowButton("Stop", enabled = true, onClick = { controller.stopMonitor() })
+            } else {
+                GlowButton("Read live from bus", enabled = busy == null || busy?.label == "Live data", onClick = { controller.startPatsLive() })
+            }
+            live?.let { l ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusPill(Status(if (l.detected) Level.NORMAL else Level.WARNING, if (l.detected) "PATS ACTIVE" else "NOT SEEN"))
+                    if (!l.detected && monitor.running) Text("listening…", style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+                }
+                l.fields.forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(k, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Text(v, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, color = Tokens.TextPrimary)
+                    }
+                }
+            }
+        }
+
+        // Definition-driven read of stored PATS values (e.g. keys programmed), when available.
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Stored PATS status (definition)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Reads the values the immobilizer module stores — typically how many keys are programmed and whether the " +
+                    "system is armed — but only the fields your imported definition marks as PATS. Read-only (UDS 0x22). " +
+                    "Scan modules first and import a definition that marks the PATS fields.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             GlowButton("Read PATS status", enabled = busy == null || busy?.label == "Live data", onClick = { controller.readPats() })
-        }
-        if (state.moduleLabel != null) {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Text(state.moduleLabel!!, style = MaterialTheme.typography.titleSmall)
+            if (state.moduleLabel != null) {
+                state.moduleLabel?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
                 state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary) }
                 state.fields.forEach { ReadFieldRow(it) }
             }
