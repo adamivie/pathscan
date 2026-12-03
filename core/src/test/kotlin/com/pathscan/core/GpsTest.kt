@@ -8,27 +8,27 @@ import kotlin.test.assertFalse
 
 class GpsTest {
     @Test
-    fun `combines degrees and minutes into decimal, west negative`() {
-        // 40 deg 26.4600' N, 79 deg 58.8000' W  (min_dec is already in minutes)
+    fun `signed degrees with minutes decode, west negative, hemisphere flags ignored`() {
+        // Signed degrees carry the sign; the GpsHsph* flags are a 2-bit enum (value 2 here), not a
+        // sign bit, and must NOT flip the result — the bug this guards against mirrored a real fix
+        // into the wrong hemisphere. Generic coordinates (not a real location).
         val nav1 = mapOf(
-            "GPS_Latitude_Degrees" to 40.0, "GPS_Latitude_Minutes" to 26.0, "GPS_Latitude_Min_dec" to 0.46,
-            "GpsHsphLattSth_D_Actl" to 0.0,
-            "GPS_Longitude_Degrees" to 79.0, "GPS_Longitude_Minutes" to 58.0, "GPS_Longitude_Min_dec" to 0.80,
-            "GpsHsphLongEast_D_Actl" to 0.0,
+            "GPS_Latitude_Degrees" to 12.0, "GPS_Latitude_Minutes" to 30.0, "GPS_Latitude_Min_dec" to 0.0,
+            "GpsHsphLattSth_D_Actl" to 2.0,
+            "GPS_Longitude_Degrees" to -45.0, "GPS_Longitude_Minutes" to 15.0, "GPS_Longitude_Min_dec" to 0.0,
+            "GpsHsphLongEast_D_Actl" to 2.0,
         )
         val fix = Gps.combine(nav1, null)!!
-        assertEquals(40.441, fix.latitude!!, 0.001)
-        assertEquals(-79.980, fix.longitude!!, 0.001)
+        assertEquals(12.5, fix.latitude!!, 0.00001)
+        assertEquals(-45.25, fix.longitude!!, 0.00001)
         assertTrue(fix.hasPosition)
     }
 
     @Test
-    fun `southern and eastern hemispheres flip signs`() {
+    fun `signed degrees set the hemisphere (negative is south or west)`() {
         val nav1 = mapOf(
-            "GPS_Latitude_Degrees" to 33.0, "GPS_Latitude_Minutes" to 30.0, "GPS_Latitude_Min_dec" to 0.0,
-            "GpsHsphLattSth_D_Actl" to 1.0,
+            "GPS_Latitude_Degrees" to -33.0, "GPS_Latitude_Minutes" to 30.0, "GPS_Latitude_Min_dec" to 0.0,
             "GPS_Longitude_Degrees" to 151.0, "GPS_Longitude_Minutes" to 12.0, "GPS_Longitude_Min_dec" to 0.0,
-            "GpsHsphLongEast_D_Actl" to 1.0,
         )
         val fix = Gps.combine(nav1, null)!!
         assertEquals(-33.5, fix.latitude!!, 0.001)

@@ -46,24 +46,11 @@ object Gps {
         nav1?.forEach { (k, v) -> raw += k to fmt(v) }
         nav2?.forEach { (k, v) -> raw += k to fmt(v) }
 
-        var latitude: Double? = null
-        var longitude: Double? = null
-        if (nav1 != null) {
-            val latDeg = nav1["GPS_Latitude_Degrees"]
-            val lonDeg = nav1["GPS_Longitude_Degrees"]
-            if (latDeg != null) {
-                val minutes = (nav1["GPS_Latitude_Minutes"] ?: 0.0) + (nav1["GPS_Latitude_Min_dec"] ?: 0.0)
-                val mag = Math.abs(latDeg) + minutes / 60.0
-                val south = (nav1["GpsHsphLattSth_D_Actl"] ?: 0.0) != 0.0
-                latitude = if (south) -mag else mag
-            }
-            if (lonDeg != null) {
-                val minutes = (nav1["GPS_Longitude_Minutes"] ?: 0.0) + (nav1["GPS_Longitude_Min_dec"] ?: 0.0)
-                val mag = Math.abs(lonDeg) + minutes / 60.0
-                val east = (nav1["GpsHsphLongEast_D_Actl"] ?: 0.0) != 0.0
-                longitude = if (east) mag else -mag
-            }
-        }
+        // The degrees fields are already signed (a negative longitude is west, negative latitude is
+        // south), so the sign comes from degrees. The GpsHsph* flags are a 2-bit enum, not a sign
+        // bit, and are left to the raw display. Validated against a real vehicle fix.
+        val latitude = coord(nav1, "GPS_Latitude_Degrees", "GPS_Latitude_Minutes", "GPS_Latitude_Min_dec")
+        val longitude = coord(nav1, "GPS_Longitude_Degrees", "GPS_Longitude_Minutes", "GPS_Longitude_Min_dec")
 
         val pdop = nav2?.get("GPS_Pdop")
         val compass = nav2?.get("GPS_Compass_direction")?.let { COMPASS_16.getOrNull(it.toInt() and 0x0F) }
@@ -71,6 +58,14 @@ object Gps {
         val utc = nav2?.let { utcString(it) }
 
         return GpsFix(latitude, longitude, pdop, compass, utc, fault, raw)
+    }
+
+    /** Decimal degrees from a signed degrees field + whole minutes + decimal minutes. */
+    private fun coord(n: Map<String, Double>?, degKey: String, minKey: String, decKey: String): Double? {
+        val deg = n?.get(degKey) ?: return null
+        val minutes = (n[minKey] ?: 0.0) + (n[decKey] ?: 0.0)
+        val magnitude = Math.abs(deg) + minutes / 60.0
+        return if (deg < 0) -magnitude else magnitude
     }
 
     private fun utcString(n: Map<String, Double>): String? {

@@ -291,12 +291,12 @@ fun GpsPane(controller: ScannerController, modifier: Modifier) {
     var bus by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.pathscan.core.CanBus.MS) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassCard(Modifier.fillMaxWidth()) {
-            Text("GPS from the bus (experimental)", style = MaterialTheme.typography.titleMedium)
+            Text("GPS from the bus", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Reads the navigation GPS broadcast (messages 0x465/0x466) straight off the CAN bus using the bundled " +
-                    "Ford DBC. Needs a navigation-equipped vehicle — base trims may broadcast nothing. Receive-only; the " +
-                    "position stays on the phone and is never sent anywhere. The decimal lat/lon math is experimental " +
-                    "until checked against a known location; the raw fields below are always exact.",
+                    "Ford DBC, validated against a known location. Needs a navigation-equipped vehicle — base trims may " +
+                    "broadcast nothing. Receive-only; the position stays on the phone and is never sent anywhere. The GPS " +
+                    "clock's date can be wrong on older modules (time-of-day is fine).",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
