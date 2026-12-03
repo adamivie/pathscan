@@ -495,6 +495,61 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                     else controller.importDefinition(json)?.let { controller.toast(it) }
                 }
             }
+            val abFile by controller.abFile.collectAsStateWithLifecycle()
+            val abLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    val text = runCatching { context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } }.getOrNull()
+                    if (text == null) controller.toast("Could not read that file")
+                    else controller.importAsBuiltFile(text)?.let { controller.toast(it) } ?: controller.toast("As-built file loaded")
+                }
+            }
+            Section("Ford as-built file (.ab)") {
+                Text(
+                    "Import Ford's official as-built file for your VIN — download it free from motorcraftservice.com " +
+                        "(Free Resources → Quick Guides → As Built). It's the factory configuration straight from Ford; " +
+                        "every row's checksum is verified on import. With a definition loaded, the settings are decoded. " +
+                        "Works offline — no vehicle connection needed.",
+                    style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                )
+                OutlinedButton(onClick = { abLauncher.launch("*/*") }) { Text(if (abFile == null) "Import .ab file" else "Replace .ab file") }
+                abFile?.let { f ->
+                    val ok = f.checksumFailures == 0
+                    GlassCard(Modifier.fillMaxWidth(), highlight = if (ok) null else Tokens.Critical) {
+                        f.vin?.let { Text("VIN: $it", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace) }
+                        Text("${f.modules} modules · ${f.rows} rows", style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary)
+                        Text(
+                            if (ok) "✓ all ${f.rows} row checksums verified" else "⚠ ${f.checksumFailures} of ${f.rows} rows failed checksum",
+                            style = MaterialTheme.typography.bodySmall, color = if (ok) Tokens.TextSecondary else Tokens.Critical,
+                        )
+                        if (f.partNumbers.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text("Part numbers", style = MaterialTheme.typography.labelMedium)
+                            f.partNumbers.take(12).forEach { (code, value) ->
+                                Row {
+                                    Text(code, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.width(56.dp))
+                                    Text(value, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Tokens.TextSecondary)
+                                }
+                            }
+                        }
+                        if (f.decoded.isEmpty()) {
+                            Text("Import a definition below to decode these blocks into settings.", style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
+                        } else {
+                            HorizontalDivider()
+                            f.decoded.forEach { (label, blocks) ->
+                                Text(label, style = MaterialTheme.typography.labelMedium)
+                                blocks.forEach { blk ->
+                                    blk.fields.forEach { fld ->
+                                        Row(Modifier.fillMaxWidth()) {
+                                            Text(fld.field.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                            Text(fld.label, style = MaterialTheme.typography.bodySmall, color = Tokens.TextPrimary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (state.modules.isNotEmpty()) {
                 Section("Decode configuration (as-built)") {
                     Text(

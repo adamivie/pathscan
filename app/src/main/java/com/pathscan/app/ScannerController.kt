@@ -1000,6 +1000,63 @@ class ScannerController(private val context: Context, private val settings: Sett
         say(if (out.isEmpty()) "No matching configuration blocks answered" else "Decoded configuration for ${out.size} module(s)")
     }
 
+    // ------------------------------------------------------------------ Ford as-built (.ab) file
+
+    data class AsBuiltFileState(
+        val vin: String? = null,
+        val modules: Int = 0,
+        val partNumbers: List<Pair<String, String>> = emptyList(),
+        val rows: Int = 0,
+        val checksumFailures: Int = 0,
+        /** module label -> decoded blocks (when a definition is loaded). */
+        val decoded: Map<String, List<com.pathscan.core.DecodedBlock>> = emptyMap(),
+    )
+
+    private val _abFile = MutableStateFlow<AsBuiltFileState?>(null)
+    val abFile: StateFlow<AsBuiltFileState?> = _abFile.asStateFlow()
+
+    /**
+     * Imports Ford's official as-built file (`<VIN>.ab`, downloaded free per-VIN from
+     * motorcraftservice.com) and decodes it with the loaded definition. Works offline — it parses
+     * a file, no vehicle connection needed. Each row's Ford checksum is verified. Returns null on
+     * success, else an error.
+     */
+    fun importAsBuiltFile(text: String): String? {
+        val file = try {
+            com.pathscan.core.AsBuiltFileParser.parse(text)
+        } catch (e: Exception) {
+            return e.message ?: "Could not read the .ab file"
+        }
+        val decoded = decodeAsBuiltFile(file)
+        _abFile.value = AsBuiltFileState(
+            vin = file.vin, modules = file.modules.size, partNumbers = file.partNumbers,
+            rows = file.rowsParsed, checksumFailures = file.checksumFailures, decoded = decoded,
+        )
+        log.info("as-built file: VIN ${file.vin}, ${file.modules.size} modules, ${file.rowsParsed} rows, ${file.checksumFailures} checksum failures")
+        if (file.checksumFailures > 0) return "Imported, but ${file.checksumFailures} of ${file.rowsParsed} rows failed checksum — the file may be corrupt"
+        return null
+    }
+
+    /** Decodes an as-built file's blocks with the loaded definition (block N -> DID 0xDE00+N-1). */
+    private fun decodeAsBuiltFile(file: com.pathscan.core.AsBuiltFile): Map<String, List<com.pathscan.core.DecodedBlock>> {
+        val def = definition ?: return emptyMap()
+        val make = this.make ?: "Ford"
+        val out = LinkedHashMap<String, List<com.pathscan.core.DecodedBlock>>()
+        for (m in file.modules) {
+            val module = ModuleScanner.Module(
+                bus = ModuleScanner.Bus.CAN, address = m.address, responseId = m.address + 8,
+                initMethod = "as-built file", identification = null, dtcs = emptyList(),
+                dtcNote = "", dtcService = null, make = make,
+            )
+            val didBytes = m.didBlocks()
+            val blocks = def.blocksFor(module).mapNotNull { b -> didBytes[b.did]?.let { com.pathscan.core.AsBuilt.decodeBlock(b, it) } }
+            if (blocks.isNotEmpty()) out[module.label] = blocks
+        }
+        return out
+    }
+
+    fun clearAsBuiltFile() { _abFile.value = null }
+
     // ------------------------------------------------------------------ bus health
 
     data class NetworkFault(val moduleLabel: String, val code: String, val description: String, val active: Boolean)
