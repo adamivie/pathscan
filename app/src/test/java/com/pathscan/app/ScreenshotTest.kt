@@ -150,4 +150,35 @@ class ScreenshotTest {
             modifier = Modifier.fillMaxSize(),
         )
     }
+
+    @Test fun codes() = shoot("engine-codes", AppStyle()) {
+        Column(Modifier.fillMaxSize().padding(14.dp)) {
+            GlassCard(Modifier.fillMaxWidth(), padding = 16.dp) {
+                androidx.compose.material3.Text(
+                    "Stored codes · 5", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                )
+                fun d(code: String, status: Int? = null) = com.pathscan.core.Dtc(code, intArrayOf(), status)
+                DtcRowPreview(d("P0171"), "System Too Lean (Bank 1)", "Ford")
+                DtcRowPreview(d("P0300"), "Random / Multiple Cylinder Misfire Detected", "Ford")
+                DtcRowPreview(d("P0420"), "Catalyst System Efficiency Below Threshold (Bank 1)", "Ford")
+                DtcRowPreview(d("U0100", 0x28), "Lost Communication With ECM/PCM", "Ford")
+                DtcRowPreview(d("B0001", 0x8B), "Driver Frontal Stage 1 Deployment Control", "Ford")
+            }
+        }
+    }
+
+    @Test fun dashSynthwave() = shoot(
+        "dash-synthwave",
+        AppStyle(backdrop = Backdrop.BLACK_GLASS, accentArgb = AccentPreset.MAGENTA.argb, gradient = GaugeGradient.SYNTHWAVE, numberFont = FontChoice.ORBITRON),
+    ) { Page(1) }
+
+    @Test fun cockpitLime() = shoot(
+        "cockpit-lime",
+        AppStyle(backdrop = Backdrop.HUD, accentArgb = AccentPreset.LIME.argb, numberFont = FontChoice.SHARE_TECH_MONO),
+    ) { HudCanvas(live, Modifier.fillMaxSize()) }
+
+    @Test fun clusterIce() = shoot(
+        "cluster-ice",
+        AppStyle(backdrop = Backdrop.MIDNIGHT, accentArgb = AccentPreset.VIOLET.argb, gradient = GaugeGradient.ICE_TO_FIRE),
+    ) { Page(2) }
 }

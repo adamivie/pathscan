@@ -98,6 +98,11 @@ private fun NeedsVehicle(connection: Conn, modifier: Modifier, content: @Composa
     }
 }
 
+/** Test hook so screenshots can render a codes list without a live scan. */
+@Composable
+internal fun DtcRowPreview(dtc: Dtc, description: String, make: String?, extra: String? = null) =
+    DtcRow(dtc, description, make, extra)
+
 @Composable
 private fun DtcRow(dtc: Dtc, description: String, make: String?, extra: String? = null) {
     var open by remember { mutableStateOf(false) }
