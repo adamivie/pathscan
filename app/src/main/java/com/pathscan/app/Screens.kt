@@ -398,24 +398,29 @@ private fun CodeSection(title: String, codes: Map<Int, List<Dtc>>, controller: S
 fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Modifier) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     NeedsVehicle(connection, modifier) {
+        val behavior by controller.behavior.collectAsStateWithLifecycle()
+        val imperial = com.pathscan.app.ui.LocalAppStyle.current.imperial
+        // Data-driven tabs so hiding a tab (HVAC, which is useless without an imported definition)
+        // doesn't shift the others' indices. HVAC appears only in advanced as-built mode.
+        val tabs: List<Pair<String, @Composable (Modifier) -> Unit>> = buildList {
+            add("Modules" to @Composable { m: Modifier -> ModuleScanPane(controller, m) })
+            add("CAN monitor" to @Composable { m: Modifier -> CanMonitorScreen(controller, m) })
+            add("Battery" to @Composable { m: Modifier -> BatteryPane(controller, m) })
+            add("Odometer" to @Composable { m: Modifier -> OdometerPane(controller, imperial, m) })
+            add("Bus health" to @Composable { m: Modifier -> BusHealthPane(controller, m) })
+            if (behavior.advancedAsBuilt) add("HVAC" to @Composable { m: Modifier -> HvacPane(controller, m) })
+            add("PATS" to @Composable { m: Modifier -> PatsPane(controller, m) })
+            add("GPS" to @Composable { m: Modifier -> GpsPane(controller, m) })
+            add("Heavy-duty" to @Composable { m: Modifier -> HeavyDutyPane(controller, m) })
+        }
+        val sel = mode.coerceIn(0, tabs.size - 1)
         Column(modifier) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Modules", "CAN monitor", "Battery", "Odometer", "Bus health", "HVAC", "PATS", "GPS", "Heavy-duty").forEachIndexed { i, label ->
-                    FilterChip(selected = mode == i, onClick = { mode = i }, label = { Text(label) })
+                tabs.forEachIndexed { i, (label, _) ->
+                    FilterChip(selected = sel == i, onClick = { mode = i }, label = { Text(label) })
                 }
             }
-            val imperial = com.pathscan.app.ui.LocalAppStyle.current.imperial
-            when (mode) {
-                0 -> ModuleScanPane(controller, Modifier.weight(1f))
-                1 -> CanMonitorScreen(controller, Modifier.weight(1f))
-                2 -> BatteryPane(controller, Modifier.weight(1f))
-                3 -> OdometerPane(controller, imperial, Modifier.weight(1f))
-                4 -> BusHealthPane(controller, Modifier.weight(1f))
-                5 -> HvacPane(controller, Modifier.weight(1f))
-                6 -> PatsPane(controller, Modifier.weight(1f))
-                7 -> GpsPane(controller, Modifier.weight(1f))
-                else -> HeavyDutyPane(controller, Modifier.weight(1f))
-            }
+            tabs[sel].second(Modifier.weight(1f))
         }
     }
 }
@@ -425,6 +430,7 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
     run {
         val state by controller.modules.collectAsStateWithLifecycle()
         val busy by controller.busy.collectAsStateWithLifecycle()
+        val behavior by controller.behavior.collectAsStateWithLifecycle()
         val context = LocalContext.current
         var includeCan by rememberSaveable { mutableStateOf(true) }
         var includeKLine by rememberSaveable { mutableStateOf(false) }
@@ -555,7 +561,11 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                             }
                         }
                         if (f.decoded.isEmpty()) {
-                            Text("Blocks imported. To label them, import a definition below — a small JSON decode map (.json), not another .ab.", style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted)
+                            Text(
+                                if (behavior.advancedAsBuilt) "Blocks imported. To label them, import a definition below — a small JSON decode map (.json), not another .ab."
+                                else "Blocks imported (VIN, part numbers and checksums above). Labeling the individual settings needs an imported definition; turn on \"Advanced as-built decoding\" in Settings if you have one.",
+                                style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+                            )
                         } else {
                             HorizontalDivider()
                             f.decoded.forEach { (label, blocks) ->
@@ -573,7 +583,7 @@ private fun ModuleScanPane(controller: ScannerController, modifier: Modifier) {
                     }
                 }
             }
-            if (state.modules.isNotEmpty()) {
+            if (state.modules.isNotEmpty() && behavior.advancedAsBuilt) {
                 Section("Decode configuration (as-built)") {
                     Text(
                         "The .ab above holds the raw bytes. To turn them into named settings you also import a " +

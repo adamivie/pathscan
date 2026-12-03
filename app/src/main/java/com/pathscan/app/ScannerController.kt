@@ -1009,6 +1009,9 @@ class ScannerController(private val context: Context, private val settings: Sett
 
     val activeMode: Boolean get() = settings.behavior.value.activeMode
 
+    /** The behavior settings, observed so the UI can react (e.g. show/hide advanced as-built). */
+    val behavior: StateFlow<Behavior> get() = settings.behavior
+
     /**
      * Writes one configuration block's edited fields to a module, with the full safety net:
      * read current, back up the original to a file, write only the masked bits, read back and
