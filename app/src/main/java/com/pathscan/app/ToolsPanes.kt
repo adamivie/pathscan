@@ -287,7 +287,8 @@ fun GpsPane(controller: ScannerController, modifier: Modifier) {
     val monitor by controller.monitor.collectAsStateWithLifecycle()
     val busy by controller.busy.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var bus by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.pathscan.core.CanBus.HS) }
+    // GPS lives on the MS-CAN (infotainment) bus and that link stays stable; HS-CAN is busier.
+    var bus by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(com.pathscan.core.CanBus.MS) }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GlassCard(Modifier.fillMaxWidth()) {
             Text("GPS from the bus (experimental)", style = MaterialTheme.typography.titleMedium)
@@ -312,7 +313,9 @@ fun GpsPane(controller: ScannerController, modifier: Modifier) {
         fix?.let { f ->
             GlassCard(Modifier.fillMaxWidth(), highlight = if (f.fault) Tokens.Warning else null) {
                 if (f.hasPosition) {
-                    val coords = "%.6f, %.6f".format(f.latitude, f.longitude)
+                    // Always format with Locale.US so the decimal point is "." (a locale comma breaks map URLs).
+                    val coords = String.format(java.util.Locale.US, "%.6f, %.6f", f.latitude, f.longitude)
+                    val query = String.format(java.util.Locale.US, "%.6f,%.6f", f.latitude, f.longitude)
                     Text(coords, style = numberStyle().copy(fontSize = 24.sp, color = Tokens.TextPrimary))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
@@ -321,7 +324,8 @@ fun GpsPane(controller: ScannerController, modifier: Modifier) {
                             controller.toast("Coordinates copied")
                         }) { Text("Copy") }
                         OutlinedButton(onClick = {
-                            val uri = android.net.Uri.parse("geo:${f.latitude},${f.longitude}?q=${f.latitude},${f.longitude}")
+                            // Google's documented universal maps URL drops a pin exactly at the coordinates.
+                            val uri = android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=$query")
                             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
                                 .onFailure { controller.toast("No maps app installed") }
                         }) { Text("Open in Maps") }
