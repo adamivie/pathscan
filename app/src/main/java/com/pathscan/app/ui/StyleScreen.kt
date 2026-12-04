@@ -91,6 +91,22 @@ fun StyleScreen(
         }
 
         GlassCard(Modifier.fillMaxWidth()) {
+            Heading("Advanced as-built decoding")
+            Text(
+                "Off by default. The one-tap Ford .ab import, live PATS from the bus, the standard odometer and CAN " +
+                    "decoding all work without this. Turning it on adds the parts that only work after you import a " +
+                    "verified JSON \"definition\" (a byte-meaning decode map): the HVAC tab, the stored-PATS read, and " +
+                    "\"Decode configuration\" on the Modules screen. Leave it off unless you have a definition to import.",
+                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+            )
+            Toggle(
+                "Show advanced as-built features",
+                if (behavior.advancedAsBuilt) "On — HVAC, stored PATS and config decode are shown" else "Off — hidden until you have a definition",
+                behavior.advancedAsBuilt,
+            ) { v -> onBehaviorChange { it.copy(advancedAsBuilt = v) } }
+        }
+
+        GlassCard(Modifier.fillMaxWidth()) {
             Heading("Active mode (advanced)")
             Text(
                 "Off by default, PathScan only reads and clears codes. Active mode allows bidirectional " +

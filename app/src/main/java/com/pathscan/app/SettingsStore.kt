@@ -213,6 +213,7 @@ class SettingsStore(context: Context) {
                 vibrateOnCritical = o.optBoolean("vibrate", d.vibrateOnCritical),
                 activeMode = o.optBoolean("activeMode", d.activeMode),
                 rememberModules = o.optBoolean("rememberModules", d.rememberModules),
+                advancedAsBuilt = o.optBoolean("advancedAsBuilt", d.advancedAsBuilt),
                 lastAdapterAddress = o.optString("lastAddress").ifBlank { null },
                 lastAdapterName = o.optString("lastName").ifBlank { null },
             )
@@ -228,6 +229,7 @@ class SettingsStore(context: Context) {
         put("vibrate", b.vibrateOnCritical)
         put("activeMode", b.activeMode)
         put("rememberModules", b.rememberModules)
+        put("advancedAsBuilt", b.advancedAsBuilt)
         b.lastAdapterAddress?.let { put("lastAddress", it) }
         b.lastAdapterName?.let { put("lastName", it) }
     }
@@ -340,6 +342,12 @@ data class Behavior(
     val activeMode: Boolean = false,
     /** Remember each vehicle's module list by VIN and reload it on connect instead of rescanning. */
     val rememberModules: Boolean = true,
+    /**
+     * Show the advanced as-built decoding that only works after importing a JSON definition —
+     * HVAC live, stored PATS status, and the "Decode configuration" block labeling. Off by default
+     * so normal users aren't shown panes that stay empty until they source and import a definition.
+     */
+    val advancedAsBuilt: Boolean = false,
     val lastAdapterAddress: String? = null,
     val lastAdapterName: String? = null,
 )

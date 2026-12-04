@@ -212,7 +212,9 @@ fun HvacPane(controller: ScannerController, modifier: Modifier) {
             Text(
                 "Streams the climate module's live values — cabin and vent temperatures, blower, blend-door and mode " +
                     "positions — reading only the fields your imported definition marks for the HVAC module. Read-only. " +
-                    "Scan modules first, then import a definition that marks the climate module's live fields.",
+                    "There's no standard PID for these, so a definition is required: scan modules first, then on the " +
+                    "Modules screen import a definition — a small JSON decode map (.json), not the .ab and not a service " +
+                    "manual — that marks the climate module's live fields.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             GlowButton(
@@ -247,6 +249,7 @@ fun PatsPane(controller: ScannerController, modifier: Modifier) {
     val live by controller.patsLive.collectAsStateWithLifecycle()
     val monitor by controller.monitor.collectAsStateWithLifecycle()
     val busy by controller.busy.collectAsStateWithLifecycle()
+    val behavior by controller.behavior.collectAsStateWithLifecycle()
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             "Read-only. PathScan does not program keys or defeat the immobilizer; to add or erase keys use a licensed " +
@@ -260,7 +263,7 @@ fun PatsPane(controller: ScannerController, modifier: Modifier) {
             Text(
                 "Listens to the immobilizer's own broadcast on HS-CAN and decodes it with the bundled Ford DBC — no " +
                     "definition needed. Confirms the PATS system is present and shows its live handshake state. It does " +
-                    "not report the programmed-key count (that's a module value; use the definition read below). Ignition on.",
+                    "not report the programmed-key count — that's a stored module value. Ignition on.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             if (monitor.running) {
@@ -282,20 +285,24 @@ fun PatsPane(controller: ScannerController, modifier: Modifier) {
             }
         }
 
-        // Definition-driven read of stored PATS values (e.g. keys programmed), when available.
-        GlassCard(Modifier.fillMaxWidth()) {
-            Text("Stored PATS status (definition)", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Reads the values the immobilizer module stores — typically how many keys are programmed and whether the " +
-                    "system is armed — but only the fields your imported definition marks as PATS. Read-only (UDS 0x22). " +
-                    "Scan modules first and import a definition that marks the PATS fields.",
-                style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
-            )
-            GlowButton("Read PATS status", enabled = busy == null || busy?.label == "Live data", onClick = { controller.readPats() })
-            if (state.moduleLabel != null) {
-                state.moduleLabel?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-                state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary) }
-                state.fields.forEach { ReadFieldRow(it) }
+        // Definition-driven read of stored PATS values (e.g. keys programmed). Advanced only: it is
+        // empty until the owner imports a verified definition, so it's hidden by default.
+        if (behavior.advancedAsBuilt) {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text("Stored PATS status (definition)", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Reads the values the immobilizer module stores — typically how many keys are programmed and whether the " +
+                        "system is armed — but only the fields your imported definition marks as PATS. Read-only (UDS 0x22). " +
+                        "Scan modules first, then on the Modules screen import a definition — a small JSON decode map (.json), " +
+                        "not the .ab and not a service manual — that marks the PATS fields.",
+                    style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
+                )
+                GlowButton("Read PATS status", enabled = busy == null || busy?.label == "Live data", onClick = { controller.readPats() })
+                if (state.moduleLabel != null) {
+                    state.moduleLabel?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+                    state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary) }
+                    state.fields.forEach { ReadFieldRow(it) }
+                }
             }
         }
     }
@@ -412,8 +419,9 @@ fun OdometerPane(controller: ScannerController, imperial: Boolean, modifier: Mod
             Text(
                 "Reads the mileage each module stores and compares them. On an honest vehicle they agree; a rolled-back " +
                     "cluster disagrees with modules that were not reset. It also remembers each reading, so a value that " +
-                    "ever drops between checks is flagged. Reads the standard odometer (PID A6) plus any module whose " +
-                    "imported definition marks an odometer field. Read-only.",
+                    "ever drops between checks is flagged. The standard odometer (PID A6) needs no import — just tap " +
+                    "below. Importing a definition (a JSON decode map) only adds extra module sources for the cross-check. " +
+                    "Read-only.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
             GlowButton("Check odometer", enabled = busy == null || busy?.label == "Live data", onClick = { controller.checkOdometer() })

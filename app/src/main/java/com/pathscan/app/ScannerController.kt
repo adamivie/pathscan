@@ -1009,6 +1009,9 @@ class ScannerController(private val context: Context, private val settings: Sett
 
     val activeMode: Boolean get() = settings.behavior.value.activeMode
 
+    /** The behavior settings, observed so the UI can react (e.g. show/hide advanced as-built). */
+    val behavior: StateFlow<Behavior> get() = settings.behavior
+
     /**
      * Writes one configuration block's edited fields to a module, with the full safety net:
      * read current, back up the original to a file, write only the masked bits, read back and
@@ -1053,7 +1056,7 @@ class ScannerController(private val context: Context, private val settings: Sett
     }
 
     fun readConfiguration() = runOp("Reading configuration") { _, sc ->
-        val def = definition ?: run { say("Import a definition first"); return@runOp }
+        val def = definition ?: run { say("Import a definition first — a small JSON decode map (.json), not the .ab. See \"Format example\" on the Modules screen."); return@runOp }
         val modules = _modules.value.modules
         if (modules.isEmpty()) { say("Scan modules first"); return@runOp }
         _config.update { it.copy(reading = true, message = null) }
@@ -1209,7 +1212,7 @@ class ScannerController(private val context: Context, private val settings: Sett
         vin?.let { settings.addOdometerHistory(it, readings) }
         log.info("odometer: ${report.verdict} — ${report.summary}")
         readings.forEach { log.info("  ${it.source}: ${"%,.0f".format(it.km)} km (${it.origin})") }
-        if (readings.isEmpty()) say("No odometer source responded. Import a definition that marks an odometer field, or the vehicle may not support PID A6.")
+        if (readings.isEmpty()) say("No odometer source responded. The vehicle may not support the standard odometer PID (A6); to add a module source, import a definition (a JSON decode map) that marks an odometer field.")
         else say(report.summary)
     }
 
@@ -1271,7 +1274,7 @@ class ScannerController(private val context: Context, private val settings: Sett
      * a few times a second until stopped.
      */
     fun startHvac() = runOp("HVAC live") { _, sc ->
-        val def = definition ?: run { say("Import a definition that marks HVAC fields first"); return@runOp }
+        val def = definition ?: run { say("Import a definition that marks HVAC fields first — a small JSON decode map (.json), not the .ab. See \"Format example\" on the Modules screen."); return@runOp }
         val module = def.modulesWithRole(_modules.value.modules, hvacRoles).firstOrNull()
             ?: run { say("No scanned module has HVAC fields in the loaded definition. Scan modules first, then import a definition that marks the climate module's live values."); return@runOp }
         val dids = def.fieldsWithRole(module, hvacRoles).map { it.first.did }.distinct()
@@ -1295,7 +1298,7 @@ class ScannerController(private val context: Context, private val settings: Sett
      * reports what the module already stores.
      */
     fun readPats() = runOp("Reading PATS status") { _, sc ->
-        val def = definition ?: run { say("Import a definition that marks PATS fields first"); return@runOp }
+        val def = definition ?: run { say("Import a definition that marks PATS fields first — a small JSON decode map (.json), not the .ab. See \"Format example\" on the Modules screen."); return@runOp }
         val module = def.modulesWithRole(_modules.value.modules, patsRoles).firstOrNull()
             ?: run { say("No scanned module has PATS fields in the loaded definition. Scan modules first, then import a definition that marks the PATS/immobilizer status fields."); return@runOp }
         val dids = def.fieldsWithRole(module, patsRoles).map { it.first.did }.distinct()
