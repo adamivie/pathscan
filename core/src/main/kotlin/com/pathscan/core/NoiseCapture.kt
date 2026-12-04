@@ -107,6 +107,8 @@ data class CaptureManifest(
     val channels: List<CaptureChannel>,
     val notes: String?,
     val files: List<String>,
+    /** The CAN identifiers the capture was pass-filtered to, or null if it listened to all. */
+    val filteredIds: List<Int>? = null,
 ) {
     fun toJson(): String = buildString {
         append("{\n")
@@ -130,6 +132,9 @@ data class CaptureManifest(
         }
         append("  ],\n")
         append("  \"files\": [${files.joinToString(", ") { "\"${esc(it)}\"" }}]")
+        filteredIds?.let { ids ->
+            append(",\n  \"filteredIds\": [${ids.joinToString(", ") { "\"0x%03X\"".format(it) }}]")
+        }
         notes?.let { append(",\n  \"notes\": \"${esc(it)}\"") }
         append("\n}\n")
     }

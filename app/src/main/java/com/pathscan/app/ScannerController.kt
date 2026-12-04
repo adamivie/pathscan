@@ -140,11 +140,18 @@ class ScannerController(private val context: Context, private val settings: Sett
         val bundleReady: Boolean = false,
         /** Whether a DBC is loaded; without one, only raw CAN (no named channels) is captured. */
         val haveDbc: Boolean = false,
+        /** A short bus survey is in progress (to list IDs before choosing what to capture). */
+        val scanning: Boolean = false,
         val note: String = "",
     )
 
+    /** Result of a bus survey: the identifiers seen and how often, so the user can pick what to capture. */
+    private val _busScan = MutableStateFlow<List<CanMonitor.Entry>>(emptyList())
+    val busScan: StateFlow<List<CanMonitor.Entry>> = _busScan.asStateFlow()
+
     private val audio = AudioRecorder()
     private var captureLog: com.pathscan.core.CaptureLog? = null
+    private var captureFilterIds: List<Int>? = null
     private var captureStartMs = 0L
     private var lastBundle: ByteArray? = null
     private var lastBundleName: String? = null
@@ -827,6 +834,7 @@ class ScannerController(private val context: Context, private val settings: Sett
      * present, and captures mic audio — all on one timebase — then packages a ZIP to export.
      */
     fun startNoiseCapture(bus: CanBus, passIds: List<Int>? = null) = runOp("Noise capture") { session, _ ->
+        captureFilterIds = passIds?.ifEmpty { null }
         canMonitor.clear()
         canMonitor.startRaw()
         val cl = com.pathscan.core.CaptureLog(System.currentTimeMillis())
@@ -854,6 +862,27 @@ class ScannerController(private val context: Context, private val settings: Sett
     }
 
     fun stopNoiseCapture() = cancel()
+
+    /**
+     * Briefly listens to [bus] (unfiltered) to enumerate the identifiers present and their rates,
+     * so the capture can then pass-filter to just the messages that matter — keeping the data under
+     * the Bluetooth link's bandwidth instead of overflowing the adapter.
+     */
+    fun scanBus(bus: CanBus, seconds: Int = 4) = runOp("Bus scan") { session, _ ->
+        canMonitor.clear()
+        _busScan.value = emptyList()
+        _capture.value = _capture.value.copy(scanning = true)
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(seconds * 1000L) {
+                streamBus(session, bus, passIds = null, onLine = { _, _ -> }, onTick = { })
+            }
+        } finally {
+            _busScan.value = canMonitor.snapshot()
+            _capture.value = _capture.value.copy(scanning = false)
+            logMonitorSummary(bus)
+            withContext(kotlinx.coroutines.NonCancellable) { session.restoreGeneric() }
+        }
+    }
 
     /** Updates the free-text note attached to the next capture bundle. */
     fun setCaptureNote(note: String) {
@@ -914,6 +943,7 @@ class ScannerController(private val context: Context, private val settings: Sett
             channels = log.channelDefs.filter { log.countFor(it.key) > 0 },
             notes = _capture.value.note.ifBlank { null },
             files = listOf("manifest.json") + entries.map { it.first },
+            filteredIds = captureFilterIds,
         )
         entries.add(0, "manifest.json" to manifest.toJson().toByteArray(Charsets.UTF_8))
         lastBundle = com.pathscan.core.CaptureBundle.zip(entries)

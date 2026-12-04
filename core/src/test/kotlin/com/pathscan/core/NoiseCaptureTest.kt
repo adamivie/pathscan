@@ -86,6 +86,18 @@ class NoiseCaptureTest {
     }
 
     @Test
+    fun `manifest records the pass-filter id set in hex, and omits it when unfiltered`() {
+        fun manifest(ids: List<Int>?) = CaptureManifest(
+            appVersion = "0.3", createdEpochMs = 0L, vehicle = null, vin = null, protocol = null,
+            dbc = null, audioFile = "audio.wav", audioSampleRate = 48000, audioChannels = 1,
+            durationSeconds = 1.0, channels = emptyList(), notes = null, files = listOf("audio.wav"),
+            filteredIds = ids,
+        ).toJson()
+        assertContains(manifest(listOf(0x215, 0x76)), "\"filteredIds\": [\"0x215\", \"0x076\"]")
+        kotlin.test.assertFalse(manifest(null).contains("filteredIds"))
+    }
+
+    @Test
     fun `zip bundle round-trips its entries`() {
         val audio = Wav.encodePcm16(ShortArray(100) { (it % 7).toShort() }, 48000)
         val csv = "t_s,channel,value\n0.0000,rpm,1490\n".toByteArray()

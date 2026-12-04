@@ -22,6 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,44 +37,48 @@ import com.pathscan.app.ui.GlassCard
 import com.pathscan.app.ui.LocalAppStyle
 import com.pathscan.app.ui.Tokens
 import com.pathscan.core.CanBus
-import com.pathscan.core.NoiseSignals
 
 /**
- * Noise capture: records cabin audio together with vehicle data (RPM, speed, per-wheel speed and
- * steering angle, decoded from the loaded DBC) on one timebase, and exports a ZIP to analyze
- * off-device. No analysis happens here — the phone only captures and packages.
+ * Noise capture: records cabin audio together with vehicle data on one timebase, and exports a ZIP
+ * to analyze off-device. To stay under the Bluetooth link's bandwidth on a busy bus, the capture
+ * pass-filters to the identifiers you choose (scan the bus to see them), so the adapter never
+ * overflows. No analysis happens here — the phone only captures and packages.
  */
 @Composable
 fun NoiseCapturePane(controller: ScannerController, modifier: Modifier) {
     val state by controller.capture.collectAsStateWithLifecycle()
     val busy by controller.busy.collectAsStateWithLifecycle()
-    val dbc by controller.dbc.collectAsStateWithLifecycle()
+    val scan by controller.busScan.collectAsStateWithLifecycle()
     val accent = LocalAppStyle.current.accent
     val context = LocalContext.current
     var bus by rememberSaveable { mutableStateOf(CanBus.HS) }
     var note by rememberSaveable { mutableStateOf("") }
+    val selectedIds = remember { mutableStateListOf<Int>() }
 
     fun hasMic() = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
         PackageManager.PERMISSION_GRANTED
 
+    fun begin() = controller.startNoiseCapture(bus, selectedIds.toList().ifEmpty { null })
+
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) controller.startNoiseCapture(bus) else controller.toast("Microphone permission is needed to capture audio")
+        if (granted) begin() else controller.toast("Microphone permission is needed to capture audio")
     }
+    val canStart = busy == null && !state.scanning
 
     Column(modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Spacer(Modifier.width(1.dp))
         GlassCard(Modifier.fillMaxWidth(), padding = 14.dp) {
             Text("Noise capture", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Records cabin audio together with RPM, vehicle speed, each wheel's speed and steering angle, all " +
-                    "on one clock. Export the ZIP and send it for analysis — the app only captures, it doesn't analyze.",
+                "Records cabin audio together with the CAN messages you select, on one clock. On a busy bus the " +
+                    "capture filters to just those IDs so the adapter doesn't overflow. Export the ZIP and send it for analysis.",
                 style = MaterialTheme.typography.bodySmall, color = Tokens.TextSecondary,
             )
 
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CanBus.entries.forEach { b ->
                     FilterChip(
-                        selected = bus == b, enabled = !state.running,
+                        selected = bus == b, enabled = !state.running && !state.scanning,
                         onClick = { bus = b },
                         label = {
                             Text(
@@ -87,49 +93,51 @@ fun NoiseCapturePane(controller: ScannerController, modifier: Modifier) {
                 }
             }
 
+            // Step 1: survey the bus to list the identifiers present.
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = canStart && !state.running, onClick = { controller.scanBus(bus) }) {
+                    Text(if (state.scanning) "Scanning…" else "Scan bus (4s)")
+                }
+                if (scan.isNotEmpty()) Text("${scan.size} IDs · ${selectedIds.size} selected", color = Tokens.TextSecondary, style = MaterialTheme.typography.labelMedium)
+            }
+
+            // Step 2: choose which IDs to capture. Filtering keeps the data under the BT link's rate.
+            if (scan.isNotEmpty()) {
+                val now = System.currentTimeMillis()
+                val sorted = scan.sortedByDescending { it.ratePerSecond(now) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    sorted.forEach { e ->
+                        val id = e.id
+                        val label = "0x%03X · %.0f/s".format(id, e.ratePerSecond(now))
+                        FilterChip(
+                            selected = id in selectedIds, enabled = !state.running,
+                            onClick = { if (id in selectedIds) selectedIds.remove(id) else selectedIds.add(id) },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Text(
+                    "Pick the messages carrying your wheel speeds, RPM and steering. On your Edge, 0x215 is the four " +
+                        "wheel speeds. Fewer IDs = no overflow and a lossless capture.",
+                    style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+                )
+            }
+
+            // Step 3: record.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.running) {
                     GlowButton("Stop", enabled = true, onClick = { controller.stopNoiseCapture() })
-                } else {
-                    GlowButton(
-                        "Record",
-                        enabled = busy == null,
-                        onClick = { if (hasMic()) controller.startNoiseCapture(bus) else micLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                    )
-                }
-                if (state.running) {
                     Text("● REC  ${fmtDuration(state.seconds)}  ·  ${state.frames} frames", color = accent, style = MaterialTheme.typography.labelLarge)
+                } else {
+                    GlowButton("Record", enabled = canStart, onClick = { if (hasMic()) begin() else micLauncher.launch(Manifest.permission.RECORD_AUDIO) })
                 }
             }
-
-            // Which data channels are actually flowing (named via the DBC).
-            if (state.running || state.channelCounts.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CHANNEL_LABELS.forEach { (key, label) ->
-                        val n = state.channelCounts[key] ?: 0
-                        FilterChip(
-                            selected = n > 0, enabled = false, onClick = {},
-                            label = { Text(if (n > 0) "$label ✓" else label) },
-                        )
-                    }
-                }
-            }
-
-            if (!state.haveDbc) {
+            if (!state.running && selectedIds.isEmpty() && scan.isNotEmpty()) {
                 Text(
-                    "No DBC loaded: audio and raw CAN are still captured (I can decode the wheels/steering from the raw " +
-                        "frames later), but loading a DBC below names them live so you can see them flowing.",
+                    "No IDs selected: Record will capture the whole bus, which may overflow and give only a short " +
+                        "burst on a busy 500k bus. Select the IDs above for a continuous capture.",
                     style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    com.pathscan.core.DbcPresets.all.forEach { preset ->
-                        FilterChip(
-                            selected = dbc?.source == preset.label, enabled = !state.running,
-                            onClick = { controller.importDbcPreset(preset.id)?.let { controller.toast(it) } ?: controller.toast("Loaded ${preset.label}") },
-                            label = { Text(preset.label) },
-                        )
-                    }
-                }
             }
 
             OutlinedTextField(
@@ -150,7 +158,7 @@ fun NoiseCapturePane(controller: ScannerController, modifier: Modifier) {
             Text("How to capture", style = MaterialTheme.typography.titleSmall)
             Text(
                 "1. Plug the phone in and keep this screen open.\n" +
-                    "2. Load a DBC above (Ford/Nissan preset) so the wheels and steering are named.\n" +
+                    "2. Tap Scan bus, then select the IDs for wheel speeds (0x215), RPM and steering.\n" +
                     "3. Tap Record, then drive a clean pull from ~20 to ~60 mph, hold briefly, and coast back down in neutral.\n" +
                     "4. Work whatever makes the noise (speed, turns, braking). Gently weave left–right at the noisy speed.\n" +
                     "5. Tap Stop, then Export, and email the ZIP to yourself.",
@@ -159,16 +167,6 @@ fun NoiseCapturePane(controller: ScannerController, modifier: Modifier) {
         }
     }
 }
-
-private val CHANNEL_LABELS: List<Pair<String, String>> = listOf(
-    NoiseSignals.RPM to "RPM",
-    NoiseSignals.VEHICLE_SPEED to "Speed",
-    NoiseSignals.WHEEL_FL to "Whl FL",
-    NoiseSignals.WHEEL_FR to "Whl FR",
-    NoiseSignals.WHEEL_RL to "Whl RL",
-    NoiseSignals.WHEEL_RR to "Whl RR",
-    NoiseSignals.STEERING_ANGLE to "Steering",
-)
 
 private fun fmtDuration(seconds: Double): String {
     val s = seconds.toInt()
