@@ -766,10 +766,32 @@ class ScannerController(private val context: Context, private val settings: Sett
                 }
             }
             try {
-                elm.monitor("M") { line ->
-                    val t = System.currentTimeMillis()
-                    canMonitor.addLine(line, t)
-                    onLine(line, t)
+                // On a busy bus (500k HS-CAN over Bluetooth) the adapter's buffer can fill faster
+                // than it drains, so it drops out of monitoring on its own after a short burst and
+                // returns a prompt. Re-arm so capture stays continuous — frames keep accumulating
+                // across re-arms. A real Stop cancels this coroutine, which breaks the loop.
+                var rearms = 0
+                while (isActive) {
+                    val framesBefore = canMonitor.framesSeen
+                    elm.monitor("M") { line ->
+                        val t = System.currentTimeMillis()
+                        canMonitor.addLine(line, t)
+                        onLine(line, t)
+                    }
+                    if (!isActive) break
+                    // If it ended without delivering anything, back off a little so a persistent
+                    // adapter error (vs. a normal buffer-full) can't spin us in a tight loop.
+                    if (canMonitor.framesSeen == framesBefore) {
+                        rearms++
+                        if (rearms >= 20) {
+                            say("The adapter keeps dropping out of monitoring on ${bus.label} — check the connection")
+                            break
+                        }
+                        delay(100)
+                    } else {
+                        rearms = 0
+                        delay(15)
+                    }
                 }
             } finally {
                 ticker.cancel()
