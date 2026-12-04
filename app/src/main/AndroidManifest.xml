@@ -14,6 +14,11 @@
     <!-- Short buzz when a dashboard value goes critical (can be turned off in Settings). -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Noise capture: record cabin audio to pair with vehicle data. Used only while a capture
+         is running, with the app in the foreground. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
 
     <application

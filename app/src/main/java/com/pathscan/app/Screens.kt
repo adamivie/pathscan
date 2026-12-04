@@ -183,6 +183,21 @@ fun shareText(context: Context, baseName: String, text: String) {
     context.startActivity(Intent.createChooser(send, "Share ${file.name}"))
 }
 
+/** Writes raw [bytes] to the app cache under [fileName] and opens the share sheet (e.g. to email). */
+fun shareBytes(context: Context, fileName: String, bytes: ByteArray, mimeType: String) {
+    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    val file = File(dir, fileName)
+    file.writeBytes(bytes)
+    val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, file.name)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, "Share ${file.name}"))
+}
+
 // ------------------------------------------------------------------------------ connect
 
 @Composable
@@ -405,6 +420,7 @@ fun ModulesScreen(controller: ScannerController, connection: Conn, modifier: Mod
         val tabs: List<Pair<String, @Composable (Modifier) -> Unit>> = buildList {
             add("Modules" to @Composable { m: Modifier -> ModuleScanPane(controller, m) })
             add("CAN monitor" to @Composable { m: Modifier -> CanMonitorScreen(controller, m) })
+            add("Noise" to @Composable { m: Modifier -> NoiseCapturePane(controller, m) })
             add("Battery" to @Composable { m: Modifier -> BatteryPane(controller, m) })
             add("Odometer" to @Composable { m: Modifier -> OdometerPane(controller, imperial, m) })
             add("Bus health" to @Composable { m: Modifier -> BusHealthPane(controller, m) })
