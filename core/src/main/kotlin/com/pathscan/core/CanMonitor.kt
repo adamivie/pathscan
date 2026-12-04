@@ -37,9 +37,51 @@ class CanMonitor {
     var badLines: Long = 0
         private set
 
+    // ---- Optional raw capture: a timestamped ring buffer of every frame, for export and offline
+    // analysis. The aggregated [entries] view answers "which message reacted"; this answers "what
+    // was the exact sequence, and when" — needed to chase an intermittent fault to its moment.
+    data class RawFrame(val time: Long, val id: Int, val data: IntArray)
+
+    private val rawLog = ArrayDeque<RawFrame>()
+    private var rawEnabled = false
+    private var rawCapacity = 250_000
+    var rawDropped: Long = 0
+        private set
+
+    val recording: Boolean @Synchronized get() = rawEnabled
+
+    /** Begin capturing raw frames (clears any previous capture). [capacity] bounds memory; once
+     *  full, the oldest frames are dropped and counted in [rawDropped]. */
+    @Synchronized
+    fun startRaw(capacity: Int = 250_000) {
+        rawEnabled = true
+        rawCapacity = capacity.coerceAtLeast(1)
+        rawLog.clear()
+        rawDropped = 0
+    }
+
+    /** Stop capturing but keep what was captured, so it can still be exported. */
+    @Synchronized
+    fun stopRaw() {
+        rawEnabled = false
+    }
+
+    @Synchronized
+    fun rawCount(): Int = rawLog.size
+
+    @Synchronized
+    fun rawSnapshot(): List<RawFrame> = rawLog.toList()
+
     @Synchronized
     fun add(frame: Frame) {
         framesSeen++
+        if (rawEnabled) {
+            if (rawLog.size >= rawCapacity) {
+                rawLog.removeFirst()
+                rawDropped++
+            }
+            rawLog.addLast(RawFrame(frame.time, frame.id, frame.data))
+        }
         val old = entries[frame.id]
         if (old == null) {
             entries[frame.id] = Entry(frame.id, frame.data, 1, LongArray(frame.data.size), frame.time, frame.time)
@@ -74,6 +116,28 @@ class CanMonitor {
         entries.clear()
         framesSeen = 0
         badLines = 0
+        rawLog.clear()
+        rawDropped = 0
+    }
+
+    /**
+     * The captured raw frames as text for export. Each line is the time in seconds since the first
+     * frame, the identifier, then the data bytes — a format that is easy to read and to re-parse.
+     */
+    @Synchronized
+    fun exportRaw(header: String): String = buildString {
+        appendLine(header)
+        appendLine("Captured ${rawLog.size} frames" + if (rawDropped > 0) " (+$rawDropped dropped once the buffer filled)" else "")
+        appendLine("Format: (seconds since first frame)  ID  data bytes")
+        appendLine()
+        val t0 = rawLog.firstOrNull()?.time ?: 0L
+        for (f in rawLog) {
+            append("(%.3f) ".format((f.time - t0) / 1000.0))
+            append(if (f.id > 0x7FF) "%08X".format(f.id) else "%03X".format(f.id))
+            append("  ")
+            append(f.data.joinToString(" ") { "%02X".format(it) })
+            appendLine()
+        }
     }
 
     @Synchronized
