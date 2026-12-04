@@ -53,6 +53,7 @@ fun CanMonitorScreen(controller: ScannerController, modifier: Modifier) {
     val dbc by controller.dbc.collectAsStateWithLifecycle()
     var bus by rememberSaveable { mutableStateOf(CanBus.HS) }
     var changedOnly by rememberSaveable { mutableStateOf(false) }
+    var record by rememberSaveable { mutableStateOf(false) }
     val accent = LocalAppStyle.current.accent
     val context = LocalContext.current
     val dbcLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -94,16 +95,36 @@ fun CanMonitorScreen(controller: ScannerController, modifier: Modifier) {
                     GlowButton("Stop", enabled = true, onClick = { controller.stopMonitor() })
                     OutlinedButton(onClick = { controller.markMonitor() }) { Text("Mark") }
                 } else {
-                    GlowButton("Start", enabled = busy == null || busy?.label == "Live data", onClick = { controller.startMonitor(bus) })
+                    GlowButton("Start", enabled = busy == null || busy?.label == "Live data", onClick = { controller.startMonitor(bus, record = record) })
                 }
                 FilterChip(selected = changedOnly, onClick = { changedOnly = !changedOnly }, label = { Text("Changed only") })
+                FilterChip(
+                    selected = record, enabled = !state.running,
+                    onClick = { record = !record },
+                    label = { Text("Record") },
+                )
             }
             if (state.frames > 0 || state.running) {
                 Text(
                     "${state.bus.label}: ${state.entries.size} IDs · ${state.frames} frames" +
+                        (if (state.recording) " · ● REC ${state.captured}" else if (state.captured > 0) " · captured ${state.captured}" else "") +
                         if (state.badLines > 0) " · ${state.badLines} unreadable lines" else "",
-                    style = MaterialTheme.typography.labelMedium, color = Tokens.TextSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (state.recording) accent else Tokens.TextSecondary,
                 )
+            }
+            if (record && !state.running && state.captured == 0) {
+                Text(
+                    "Recording is on: the next Start captures every frame on the selected bus to a log you can export " +
+                        "and share. Leave it off for a quick live look.",
+                    style = MaterialTheme.typography.labelSmall, color = Tokens.TextMuted,
+                )
+            }
+            if (!state.running && state.captured > 0) {
+                OutlinedButton(onClick = {
+                    val text = controller.monitorCapture()
+                    if (text == null) controller.toast("Nothing captured") else shareText(context, "pathscan-canlog", text)
+                }) { Text("Export capture (${state.captured} frames)") }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 com.pathscan.core.DbcPresets.all.forEach { preset ->

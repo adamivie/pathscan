@@ -117,6 +117,10 @@ class ScannerController(private val context: Context, private val settings: Sett
         val frames: Long = 0,
         val badLines: Long = 0,
         val now: Long = 0,
+        /** Raw-frame capture is on for this session. */
+        val recording: Boolean = false,
+        /** How many raw frames are captured so far (available to export). */
+        val captured: Int = 0,
     )
 
     private val canMonitor = CanMonitor()
@@ -685,10 +689,11 @@ class ScannerController(private val context: Context, private val settings: Sett
      * those identifiers — essential on the busy 500k HS-CAN, where listening to everything can
      * overflow the adapter and drop the link. Null listens to all identifiers.
      */
-    fun startMonitor(bus: CanBus, passIds: List<Int>? = null) = runOp("CAN monitor") { session, _ ->
+    fun startMonitor(bus: CanBus, passIds: List<Int>? = null, record: Boolean = false) = runOp("CAN monitor") { session, _ ->
         val elm = session.elm
         canMonitor.clear()
-        _monitor.value = MonitorState(running = true, bus = bus)
+        if (record) canMonitor.startRaw()
+        _monitor.value = MonitorState(running = true, bus = bus, recording = record)
         try {
             elm.at("PC")
             val preset = elm.st("P${bus.rawPreset}")
@@ -721,6 +726,7 @@ class ScannerController(private val context: Context, private val settings: Sett
                 }
             }
         } finally {
+            canMonitor.stopRaw() // keep what was captured; just stop adding
             publishMonitor(bus, running = false)
             logMonitorSummary(bus)
             withContext(kotlinx.coroutines.NonCancellable) { session.restoreGeneric() }
@@ -728,6 +734,12 @@ class ScannerController(private val context: Context, private val settings: Sett
     }
 
     fun stopMonitor() = cancel()
+
+    /** The recorded raw CAN frames as shareable text, or null when nothing was captured. */
+    fun monitorCapture(): String? {
+        if (canMonitor.rawCount() == 0) return null
+        return canMonitor.exportRaw(sessionHeader() + "\n\nCAN raw capture — ${_monitor.value.bus.label}")
+    }
 
     /** Forget earlier changes so only what changes from now on is highlighted. */
     fun markMonitor() {
@@ -737,7 +749,7 @@ class ScannerController(private val context: Context, private val settings: Sett
 
     private fun publishMonitor(bus: CanBus, running: Boolean) {
         val entries = canMonitor.snapshot()
-        _monitor.value = MonitorState(running, bus, entries, canMonitor.framesSeen, canMonitor.badLines, System.currentTimeMillis())
+        _monitor.value = MonitorState(running, bus, entries, canMonitor.framesSeen, canMonitor.badLines, System.currentTimeMillis(), canMonitor.recording, canMonitor.rawCount())
         _gps.value = computeGps(entries)
         _patsLive.value = computePatsLive(entries)
     }
