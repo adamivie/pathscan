@@ -127,6 +127,37 @@ class ScannerController(private val context: Context, private val settings: Sett
     private val _monitor = MutableStateFlow(MonitorState())
     val monitor: StateFlow<MonitorState> = _monitor.asStateFlow()
 
+    // ------------------------------------------------------------------ Noise capture state
+
+    data class CaptureState(
+        val running: Boolean = false,
+        val bus: CanBus = CanBus.HS,
+        val seconds: Double = 0.0,
+        val frames: Long = 0,
+        /** How many samples each vehicle-data channel has captured so far. */
+        val channelCounts: Map<String, Int> = emptyMap(),
+        /** A finished bundle is ready to export. */
+        val bundleReady: Boolean = false,
+        /** Whether a DBC is loaded; without one, only raw CAN (no named channels) is captured. */
+        val haveDbc: Boolean = false,
+        /** A short bus survey is in progress (to list IDs before choosing what to capture). */
+        val scanning: Boolean = false,
+        val note: String = "",
+    )
+
+    /** Result of a bus survey: the identifiers seen and how often, so the user can pick what to capture. */
+    private val _busScan = MutableStateFlow<List<CanMonitor.Entry>>(emptyList())
+    val busScan: StateFlow<List<CanMonitor.Entry>> = _busScan.asStateFlow()
+
+    private val audio = AudioRecorder()
+    private var captureLog: com.pathscan.core.CaptureLog? = null
+    private var captureFilterIds: List<Int>? = null
+    private var captureStartMs = 0L
+    private var lastBundle: ByteArray? = null
+    private var lastBundleName: String? = null
+    private val _capture = MutableStateFlow(CaptureState())
+    val capture: StateFlow<CaptureState> = _capture.asStateFlow()
+
     private val _gps = MutableStateFlow<com.pathscan.core.GpsFix?>(null)
     val gps: StateFlow<com.pathscan.core.GpsFix?> = _gps.asStateFlow()
 
@@ -690,41 +721,11 @@ class ScannerController(private val context: Context, private val settings: Sett
      * overflow the adapter and drop the link. Null listens to all identifiers.
      */
     fun startMonitor(bus: CanBus, passIds: List<Int>? = null, record: Boolean = false) = runOp("CAN monitor") { session, _ ->
-        val elm = session.elm
         canMonitor.clear()
         if (record) canMonitor.startRaw()
         _monitor.value = MonitorState(running = true, bus = bus, recording = record)
         try {
-            elm.at("PC")
-            val preset = elm.st("P${bus.rawPreset}")
-            if (preset.error == com.pathscan.core.ElmError.UNKNOWN_COMMAND) {
-                say("This adapter cannot select ${bus.label} (needs an OBDLink MX+ or EX)")
-                return@runOp
-            }
-            elm.at("H1")
-            elm.at("S1")
-            elm.at("CAF0")
-            elm.st("CMM0") // receive only: no ACKs, nothing transmitted
-            elm.st("FAC")
-            if (passIds.isNullOrEmpty()) {
-                elm.st("FPA 0000,0000") // pass every 11-bit identifier
-            } else {
-                passIds.forEach { elm.st("FPA ${"%03X".format(it)},7FF") } // pass only these ids
-            }
-            log.info("monitoring ${bus.label} (${bus.pins}), receive-only${if (!passIds.isNullOrEmpty()) ", filtered to ${passIds.joinToString { "%03X".format(it) }}" else ""}")
-            coroutineScope {
-                val ticker = launch {
-                    while (isActive) {
-                        publishMonitor(bus, running = true)
-                        delay(250)
-                    }
-                }
-                try {
-                    elm.monitor("M") { line -> canMonitor.addLine(line, System.currentTimeMillis()) }
-                } finally {
-                    ticker.cancel()
-                }
-            }
+            streamBus(session, bus, passIds, onLine = { _, _ -> }, onTick = { publishMonitor(bus, running = true) })
         } finally {
             canMonitor.stopRaw() // keep what was captured; just stop adding
             publishMonitor(bus, running = false)
@@ -733,7 +734,228 @@ class ScannerController(private val context: Context, private val settings: Sett
         }
     }
 
+    /**
+     * Shared receive-only setup and streaming loop for the CAN monitor and the noise capture.
+     * Configures the adapter for [bus], then streams frames: each line goes to [canMonitor] and to
+     * [onLine] (with its receive timestamp); [onTick] fires ~4×/s for UI refresh. Returns false if
+     * the adapter cannot select the bus.
+     */
+    private suspend fun CoroutineScope.streamBus(
+        session: ObdSession,
+        bus: CanBus,
+        passIds: List<Int>?,
+        onLine: (String, Long) -> Unit,
+        onTick: () -> Unit,
+    ): Boolean {
+        val elm = session.elm
+        elm.at("PC")
+        val preset = elm.st("P${bus.rawPreset}")
+        if (preset.error == com.pathscan.core.ElmError.UNKNOWN_COMMAND) {
+            say("This adapter cannot select ${bus.label} (needs an OBDLink MX+ or EX)")
+            return false
+        }
+        elm.at("H1")
+        elm.at("S1")
+        elm.at("CAF0")
+        elm.st("CMM0") // receive only: no ACKs, nothing transmitted
+        elm.st("FAC")
+        if (passIds.isNullOrEmpty()) {
+            elm.st("FPA 0000,0000") // pass every 11-bit identifier
+        } else {
+            passIds.forEach { elm.st("FPA ${"%03X".format(it)},7FF") } // pass only these ids
+        }
+        log.info("monitoring ${bus.label} (${bus.pins}), receive-only${if (!passIds.isNullOrEmpty()) ", filtered to ${passIds.joinToString { "%03X".format(it) }}" else ""}")
+        coroutineScope {
+            val ticker = launch {
+                while (isActive) {
+                    onTick()
+                    delay(250)
+                }
+            }
+            try {
+                // On a busy bus (500k HS-CAN over Bluetooth) the adapter's buffer can fill faster
+                // than it drains, so it drops out of monitoring on its own after a short burst and
+                // returns a prompt. Re-arm so capture stays continuous — frames keep accumulating
+                // across re-arms. A real Stop cancels this coroutine, which breaks the loop.
+                var rearms = 0
+                while (isActive) {
+                    val framesBefore = canMonitor.framesSeen
+                    elm.monitor("M") { line ->
+                        val t = System.currentTimeMillis()
+                        canMonitor.addLine(line, t)
+                        onLine(line, t)
+                    }
+                    if (!isActive) break
+                    // If it ended without delivering anything, back off a little so a persistent
+                    // adapter error (vs. a normal buffer-full) can't spin us in a tight loop.
+                    if (canMonitor.framesSeen == framesBefore) {
+                        rearms++
+                        if (rearms >= 20) {
+                            say("The adapter keeps dropping out of monitoring on ${bus.label} — check the connection")
+                            break
+                        }
+                        delay(100)
+                    } else {
+                        rearms = 0
+                        delay(15)
+                    }
+                }
+            } finally {
+                ticker.cancel()
+            }
+        }
+        return true
+    }
+
     fun stopMonitor() = cancel()
+
+    // ------------------------------------------------------------------ Noise capture
+
+    /** The vehicle-data channels a noise capture fills from the loaded DBC. */
+    private fun defineCaptureChannels(log: com.pathscan.core.CaptureLog) {
+        val ns = com.pathscan.core.NoiseSignals
+        val defs = listOf(
+            Triple(ns.RPM, "rpm", "engine"),
+            Triple(ns.VEHICLE_SPEED, "", "vehicle"),
+            Triple(ns.WHEEL_FL, "", "wheel_speed"),
+            Triple(ns.WHEEL_FR, "", "wheel_speed"),
+            Triple(ns.WHEEL_RL, "", "wheel_speed"),
+            Triple(ns.WHEEL_RR, "", "wheel_speed"),
+            Triple(ns.STEERING_ANGLE, "", "steering"),
+        )
+        defs.forEach { (key, unit, role) ->
+            log.defineChannel(com.pathscan.core.CaptureChannel(key, unit, role, "CAN broadcast via loaded DBC"))
+        }
+    }
+
+    /**
+     * Records synchronized audio + vehicle data for noise diagnosis. Passively monitors [bus]
+     * (raw frames always saved), decodes RPM/speed/wheel-speeds/steering from the loaded DBC where
+     * present, and captures mic audio — all on one timebase — then packages a ZIP to export.
+     */
+    fun startNoiseCapture(bus: CanBus, passIds: List<Int>? = null) = runOp("Noise capture") { session, _ ->
+        captureFilterIds = passIds?.ifEmpty { null }
+        canMonitor.clear()
+        canMonitor.startRaw()
+        val cl = com.pathscan.core.CaptureLog(System.currentTimeMillis())
+        defineCaptureChannels(cl)
+        captureLog = cl
+        lastBundle = null
+        lastBundleName = null
+        if (!audio.start()) {
+            say("Microphone unavailable — grant the mic permission and try again")
+            canMonitor.stopRaw()
+            return@runOp
+        }
+        captureStartMs = audio.startEpochMs
+        _capture.value = CaptureState(running = true, bus = bus, haveDbc = dbcDb != null)
+        try {
+            streamBus(session, bus, passIds, onLine = ::onCaptureLine, onTick = { publishCapture(bus, running = true) })
+        } finally {
+            val result = audio.stop()
+            canMonitor.stopRaw()
+            buildBundle(bus, result)
+            publishCapture(bus, running = false)
+            logMonitorSummary(bus)
+            withContext(kotlinx.coroutines.NonCancellable) { session.restoreGeneric() }
+        }
+    }
+
+    fun stopNoiseCapture() = cancel()
+
+    /**
+     * Briefly listens to [bus] (unfiltered) to enumerate the identifiers present and their rates,
+     * so the capture can then pass-filter to just the messages that matter — keeping the data under
+     * the Bluetooth link's bandwidth instead of overflowing the adapter.
+     */
+    fun scanBus(bus: CanBus, seconds: Int = 4) = runOp("Bus scan") { session, _ ->
+        canMonitor.clear()
+        _busScan.value = emptyList()
+        _capture.value = _capture.value.copy(scanning = true)
+        try {
+            kotlinx.coroutines.withTimeoutOrNull(seconds * 1000L) {
+                streamBus(session, bus, passIds = null, onLine = { _, _ -> }, onTick = { })
+            }
+        } finally {
+            _busScan.value = canMonitor.snapshot()
+            _capture.value = _capture.value.copy(scanning = false)
+            logMonitorSummary(bus)
+            withContext(kotlinx.coroutines.NonCancellable) { session.restoreGeneric() }
+        }
+    }
+
+    /** Updates the free-text note attached to the next capture bundle. */
+    fun setCaptureNote(note: String) {
+        _capture.value = _capture.value.copy(note = note)
+    }
+
+    private fun onCaptureLine(line: String, timeMs: Long) {
+        val db = dbcDb ?: return
+        val log = captureLog ?: return
+        val frame = CanMonitor.parseLine(line, timeMs) ?: return
+        val decoded = com.pathscan.core.DbcDecode.decode(db, frame.id, frame.data)
+        if (decoded.isEmpty()) return
+        val t = (timeMs - captureStartMs) / 1000.0
+        for (sig in decoded) {
+            val key = com.pathscan.core.NoiseSignals.channelForAny(sig.name) ?: continue
+            log.add(key, t, sig.value)
+        }
+    }
+
+    private fun publishCapture(bus: CanBus, running: Boolean) {
+        val log = captureLog
+        val counts = log?.channelDefs?.associate { it.key to log.countFor(it.key) }?.filterValues { it > 0 }.orEmpty()
+        _capture.value = _capture.value.copy(
+            running = running,
+            bus = bus,
+            seconds = audio.capturedSamples.toDouble() / audio.sampleRate,
+            frames = canMonitor.framesSeen,
+            channelCounts = counts,
+            bundleReady = lastBundle != null,
+            haveDbc = dbcDb != null,
+        )
+    }
+
+    private fun buildBundle(bus: CanBus, result: AudioRecorder.Result?) {
+        val log = captureLog ?: return
+        val entries = ArrayList<Pair<String, ByteArray>>()
+        val sampleRate = result?.sampleRate ?: audio.sampleRate
+        val audioDur = result?.let { it.samples.size.toDouble() / it.sampleRate } ?: 0.0
+        if (result != null && result.samples.isNotEmpty()) {
+            entries.add("audio.wav" to com.pathscan.core.Wav.encodePcm16(result.samples, result.sampleRate))
+        }
+        entries.add("channels.csv" to log.toCsv().toByteArray(Charsets.UTF_8))
+        entries.add(
+            "can_raw.txt" to canMonitor.exportRaw(sessionHeader() + "\n\nCAN raw capture — ${bus.label}").toByteArray(Charsets.UTF_8),
+        )
+        val c = _connection.value as? Connection.Connected
+        val manifest = com.pathscan.core.CaptureManifest(
+            appVersion = BuildConfig.VERSION_NAME,
+            createdEpochMs = log.startEpochMs,
+            vehicle = vehicleDescription(),
+            vin = c?.vin,
+            protocol = c?.protocol?.label,
+            dbc = _dbc.value?.source,
+            audioFile = if (entries.any { it.first == "audio.wav" }) "audio.wav" else "",
+            audioSampleRate = sampleRate,
+            audioChannels = 1,
+            durationSeconds = maxOf(audioDur, log.lastTime() ?: 0.0),
+            channels = log.channelDefs.filter { log.countFor(it.key) > 0 },
+            notes = _capture.value.note.ifBlank { null },
+            files = listOf("manifest.json") + entries.map { it.first },
+            filteredIds = captureFilterIds,
+        )
+        entries.add(0, "manifest.json" to manifest.toJson().toByteArray(Charsets.UTF_8))
+        lastBundle = com.pathscan.core.CaptureBundle.zip(entries)
+        lastBundleName = "pathscan-noise-${java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now())}.zip"
+    }
+
+    /** The finished capture bundle (filename to bytes), or null if none is ready. */
+    fun noiseBundle(): Pair<String, ByteArray>? {
+        val name = lastBundleName ?: return null
+        val bytes = lastBundle ?: return null
+        return name to bytes
+    }
 
     /** The recorded raw CAN frames as shareable text, or null when nothing was captured. */
     fun monitorCapture(): String? {
